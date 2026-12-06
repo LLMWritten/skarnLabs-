@@ -15,11 +15,14 @@ local Config = {
     LogoId = "71813321884703",
     LogoAncho = 300,
     LogoAlto = 70,
+    LogoX = 120,
+    LogoY = 64,
+    LogoGrande = 1.55,
+    LogoGrandeY = 70,
     Titulo = "skarn",
     Titulo2 = "Labs",
     Volumen = 0.6,
     Reintentos = 3,
-    TiempoMinimo = 2.4,
     EsperaMaxima = 25,
 }
 
@@ -54,10 +57,22 @@ local function Tw(Obj, Time, Props, Style, Delay)
     return T
 end
 
+local function At(Time, Fn)
+    task.delay(Time, function()
+        if Alive then Fn() end
+    end)
+end
+
 local function Corner(Obj, R) return New("UICorner", { CornerRadius = UDim.new(0, R) }, Obj) end
 
-local function Tail(Obj, A, B, C)
-    return New("UIGradient", { Transparency = NumberSequence.new({
+local function Gray(List)
+    local Keys = {}
+    for i, v in ipairs(List) do Keys[i] = ColorSequenceKeypoint.new(v[1], Color3.fromRGB(v[2], v[2], v[2])) end
+    return ColorSequence.new(Keys)
+end
+
+local function Fade(Obj, A, B, C, Rotation)
+    return New("UIGradient", { Rotation = Rotation or 0, Transparency = NumberSequence.new({
         NumberSequenceKeypoint.new(0, A), NumberSequenceKeypoint.new(0.5, B), NumberSequenceKeypoint.new(1, C),
     }) }, Obj)
 end
@@ -618,18 +633,28 @@ end
 Fit()
 Connect(Gui:GetPropertyChangedSignal("AbsoluteSize"), Fit)
 
+local PillW, PillH = 560, 330
+
 local Grow = New("Frame", { Name = "Grow", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0),
-    Size = UDim2.new(0, 120, 0, 120), BackgroundTransparency = 1 }, Root)
+    Size = UDim2.new(0, PillW, 0, PillH), BackgroundTransparency = 1 }, Root)
+local GrowScale = New("UIScale", { Scale = 0.8 }, Grow)
 
 local Body = New("Frame", { Name = "Body", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0),
-    Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = Color3.fromRGB(13, 13, 15), BackgroundTransparency = 0.18,
-    ClipsDescendants = true }, Grow)
-local BodyCorner = Corner(Body, 60)
+    Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = WHITE, BackgroundTransparency = 1, ClipsDescendants = true }, Grow)
+local BodyCorner = Corner(Body, PillH / 2)
+New("UIGradient", { Color = Gray({ { 0, 25 }, { 0.35, 13 }, { 0.7, 9 }, { 1, 21 } }), Rotation = 55 }, Body)
+
+local Edge = New("UIStroke", { Color = WHITE, Thickness = 2.14, Transparency = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, Body)
+local EdgeGradient = New("UIGradient", { Color = Gray({ { 0, 12 }, { 0.22, 172 }, { 0.42, 28 }, { 0.58, 28 }, { 0.78, 172 }, { 1, 12 } }), Rotation = 30 }, Edge)
 
 local Wallpaper = New("ImageLabel", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Crop,
     ImageTransparency = 1, ZIndex = 1 }, Body)
-local WallpaperCorner = Corner(Wallpaper, 60)
+local WallpaperCorner = Corner(Wallpaper, PillH / 2)
 SetCustomImage(Wallpaper, Config.FondoId)
+
+local Shade = New("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 1, ZIndex = 1 }, Body)
+local ShadeCorner = Corner(Shade, PillH / 2)
+local ShadeGradient = Fade(Shade, 0.72, 0.84, 0.9, 90)
 
 local DragArea = New("TextButton", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Text = "",
     AutoButtonColor = false, ZIndex = 2 }, Body)
@@ -638,6 +663,7 @@ local function Shape(Wide, Tall, Radius, Time, Style)
     Tw(Grow, Time, { Size = UDim2.new(0, Wide, 0, Tall) }, Style)
     Tw(BodyCorner, Time, { CornerRadius = UDim.new(0, Radius) }, Style)
     Tw(WallpaperCorner, Time, { CornerRadius = UDim.new(0, Radius) }, Style)
+    Tw(ShadeCorner, Time, { CornerRadius = UDim.new(0, Radius) }, Style)
 end
 
 local function Ring(Parent, Size, Thick, Pos, Dir, Tl)
@@ -645,41 +671,61 @@ local function Ring(Parent, Size, Thick, Pos, Dir, Tl)
         BackgroundTransparency = 1, ZIndex = 3 }, Parent)
     Corner(R, 400)
     local S = New("UIStroke", { Color = WHITE, Thickness = Thick, Transparency = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, R)
-    local G = Tail(S, 0, Tl * 0.45, Tl)
+    local G = Fade(S, 0, Tl * 0.45, Tl)
     table.insert(Spinners, { G = G, Dir = Dir })
     return R, S
 end
 
-local Stage = New("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.new(0, 600, 0, 190),
-    BackgroundTransparency = 1, ZIndex = 3 }, Body)
-local Pulse = Ring(Stage, 62, 4, UDim2.new(0.5, 0, 0.5, -22), 1.6, 1)
-local PulseLine = Pulse:FindFirstChildOfClass("UIStroke")
-local Status = Txt(Stage, "Loading...", 22, UDim2.new(0.5, -280, 0.5, 26), UDim2.new(0, 560, 0, 30), GREY)
-Status.ZIndex = 3
+local Stage = New("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.new(0, W, 0, H),
+    BackgroundTransparency = 1, ZIndex = 6 }, Body)
+
+local Mark = New("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, W / 2, 0, Config.LogoGrandeY + 30),
+    Size = UDim2.new(0, Config.LogoAncho, 0, Config.LogoAlto), BackgroundTransparency = 1, ZIndex = 7 }, Stage)
+local MarkScale = New("UIScale", { Scale = Config.LogoGrande * 1.3 }, Mark)
+local MarkText = New("TextLabel", { BackgroundTransparency = 1, RichText = true, Size = UDim2.new(1, 0, 1, 0),
+    Text = "<b>" .. string.upper(Config.Titulo) .. "</b>" .. string.upper(Config.Titulo2), TextSize = 46, TextColor3 = WHITE,
+    TextTransparency = 1, Visible = Config.LogoId == "", ZIndex = 7,
+    FontFace = Font.new("rbxasset://fonts/families/Merriweather.json", Enum.FontWeight.Regular, Enum.FontStyle.Italic) }, Mark)
+local MarkImage = New("ImageLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 0), ImageTransparency = 1,
+    ScaleType = Enum.ScaleType.Fit, ZIndex = 7 }, Mark)
+SetCustomImage(MarkImage, Config.LogoId, function() MarkText.Visible = true end)
+
+local function MarkFade(Value, Time)
+    Tw(MarkImage, Time, { ImageTransparency = Value }, Enum.EasingStyle.Sine)
+    Tw(MarkText, Time, { TextTransparency = Value }, Enum.EasingStyle.Sine)
+end
+
+local function MarkBig(Time)
+    Tw(Mark, Time, { Position = UDim2.new(0, W / 2, 0, Config.LogoGrandeY) })
+    Tw(MarkScale, Time, { Scale = Config.LogoGrande })
+    Tw(MarkText, Time, { TextSize = 46 })
+end
+
+local function MarkSmall(Time)
+    Tw(Mark, Time, { Position = UDim2.new(0, Config.LogoX, 0, Config.LogoY) })
+    Tw(MarkScale, Time, { Scale = 1 })
+    Tw(MarkText, Time, { TextSize = 36 })
+end
+
+local SpinRing, SpinLine = Ring(Stage, 62, 4, UDim2.new(0, W / 2, 0, H / 2 - 22), 1.6, 1)
+local Status = Txt(Stage, "Loading...", 22, UDim2.new(0, W / 2 - 280, 0, H / 2 + 30), UDim2.new(0, 560, 0, 30), GREY)
+Status.ZIndex = 7
 Status.TextTransparency = 1
+local StatusY = H / 2 + 30
 local Retry = New("TextButton", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Text = "", Visible = false, ZIndex = 9 }, Stage)
 
 local Content = New("CanvasGroup", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.new(0, W, 0, H),
     BackgroundTransparency = 1, GroupTransparency = 1, Visible = false, ZIndex = 4 }, Body)
 
-local Logo = New("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, W / 2, 0, 52),
-    Size = UDim2.new(0, Config.LogoAncho, 0, Config.LogoAlto), BackgroundTransparency = 1 }, Content)
-New("UIScale", { Scale = 0.78 }, Logo)
-local LogoText = New("TextLabel", { BackgroundTransparency = 1, RichText = true, Size = UDim2.new(1, 0, 1, 0),
-    Text = "<b>" .. string.upper(Config.Titulo) .. "</b>" .. string.upper(Config.Titulo2), TextSize = 46, TextColor3 = WHITE,
-    Visible = Config.LogoId == "", FontFace = Font.new("rbxasset://fonts/families/Merriweather.json", Enum.FontWeight.Regular, Enum.FontStyle.Italic) }, Logo)
-local LogoImage = New("ImageLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 0), ScaleType = Enum.ScaleType.Fit }, Logo)
-SetCustomImage(LogoImage, Config.LogoId, function() LogoText.Visible = true end)
-
-local LIST_X, LIST_Y, LIST_W, LIST_H, ROW_H, ROW_P = 176, 104, 700, 306, 62, 72
+local LIST_X, LIST_Y, LIST_W, LIST_H, ROW_H, ROW_P = 176, 158, 700, 264, 58, 66
+local SelectLabel = Txt(Content, "Select a game:", 22, UDim2.new(0, LIST_X, 0, LIST_Y - 34), UDim2.new(0, 300, 0, 26), GREY, Enum.TextXAlignment.Left)
 local Scroll = New("ScrollingFrame", { Position = UDim2.new(0, LIST_X, 0, LIST_Y), Size = UDim2.new(0, LIST_W, 0, LIST_H),
     BackgroundTransparency = 1, ScrollBarThickness = 0, CanvasSize = UDim2.new(0, 0, 0, 0), ScrollingDirection = Enum.ScrollingDirection.Y,
     ElasticBehavior = Enum.ElasticBehavior.Always, ClipsDescendants = true, ZIndex = 5 }, Content)
-
-local Empty = Txt(Content, "No games available.", 24, UDim2.new(0, LIST_X, 0, LIST_Y + 120), UDim2.new(0, LIST_W, 0, 40), Color3.fromRGB(150, 150, 150))
+local Empty = Txt(Content, "No games available.", 24, UDim2.new(0, LIST_X, 0, LIST_Y + 100), UDim2.new(0, LIST_W, 0, 40), Color3.fromRGB(150, 150, 150))
 Empty.Visible = false
 
-local LoadButton = New("TextButton", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0, W / 2, 0, H - 92), Size = UDim2.new(0, 180, 0, 50),
+local LoadButton = New("TextButton", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0, W / 2, 0, H - 86), Size = UDim2.new(0, 170, 0, 46),
     BackgroundColor3 = WHITE, BackgroundTransparency = 0.88, Text = "", AutoButtonColor = false, ZIndex = 6 }, Content)
 Corner(LoadButton, 12)
 local LoadText = Txt(LoadButton, "Load", 30, UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 1, 0))
@@ -688,28 +734,60 @@ LoadText.FontFace = JuraFont(Enum.FontWeight.Bold)
 
 local View = New("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.new(0, W, 0, H),
     BackgroundTransparency = 1, Visible = false, ZIndex = 4 }, Body)
-local _, ViewRingLine = Ring(View, 230, 10, UDim2.new(0, W / 2, 0, H / 2 - 26), -0.7, 0.62)
-local _, ViewRingLine2 = Ring(View, 150, 6, UDim2.new(0, W / 2, 0, H / 2 - 26), 1.1, 0.5)
-local Badge = New("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, W / 2, 0, H / 2 - 26), Size = UDim2.new(0, 104, 0, 104),
+local CX, CY = W / 2, H / 2 + 16
+local RingA, RingALine = Ring(View, 230, 10, UDim2.new(0, CX, 0, CY), -0.7, 0.62)
+local RingB, RingBLine = Ring(View, 150, 6, UDim2.new(0, CX, 0, CY), 1.1, 0.5)
+local Badge = New("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, CX, 0, CY), Size = UDim2.new(0, 104, 0, 104),
     BackgroundColor3 = Color3.fromRGB(8, 8, 10), BackgroundTransparency = 0.15, ZIndex = 4 }, View)
 Corner(Badge, 22)
 local BadgeScale = New("UIScale", { Scale = 0 }, Badge)
 local BadgePic = New("ImageLabel", { BackgroundTransparency = 1, Position = UDim2.new(0, 6, 0, 6), Size = UDim2.new(1, -12, 1, -12), ZIndex = 5 }, Badge)
 Corner(BadgePic, 17)
-local ViewText = Txt(View, "", 24, UDim2.new(0, 126, 0, H / 2 + 116), UDim2.new(0, W - 252, 0, 34), WHITE)
+local BadgeLetter = Txt(Badge, "", 56, UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 1, 0), WHITE)
+BadgeLetter.ZIndex = 5
+BadgeLetter.FontFace = JuraFont(Enum.FontWeight.Bold)
+local ViewText = Txt(View, "", 24, UDim2.new(0, 126, 0, H / 2 + 126), UDim2.new(0, W - 252, 0, 34), WHITE)
 ViewText.ZIndex = 5
 ViewText.TextTransparency = 1
 
+local Particles = New("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, ZIndex = 200 }, Gui)
+local Touch = nil
+
+local function DropTouch()
+    local T = Touch
+    if not T then return end
+    Touch = nil
+    Tw(T.F, 0.35, { Size = UDim2.new(0, 78, 0, 78) })
+    Tw(T.S, 0.35, { Transparency = 1 }, Enum.EasingStyle.Sine)
+    task.delay(0.37, function() T.F:Destroy() end)
+end
+
+Connect(UserInputService.InputBegan, function(I)
+    if not IsPress(I) then return end
+    DropTouch()
+    local P = I.Position
+    local F = New("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, P.X, 0, P.Y),
+        Size = UDim2.new(0, 14, 0, 14), BackgroundTransparency = 1 }, Particles)
+    Corner(F, 100)
+    local S = New("UIStroke", { Color = WHITE, Thickness = 2.4, Transparency = 0.15 }, F)
+    Fade(S, 0, 0.4, 0.2, 45)
+    Tw(F, 0.25, { Size = UDim2.new(0, 56, 0, 56) }, Enum.EasingStyle.Back)
+    Touch = { F = F, S = S }
+end)
+
 local PosX, PosY, TargetX, TargetY = 0.5, 0.5, 0.5, 0.5
-local Stretch, Held, Drag = 0, false, nil
+local Stretch, Held, Drag, Locked = 0, false, nil, false
 
 Connect(DragArea.InputBegan, function(I)
-    if not IsPress(I) then return end
+    if Locked or not IsPress(I) then return end
     Held = true
     Drag = { Input = I, Start = I.Position, X = TargetX, Y = TargetY, Moved = false }
 end)
 
 Connect(UserInputService.InputChanged, function(I)
+    if Touch and (I.UserInputType == Enum.UserInputType.Touch or I.UserInputType == Enum.UserInputType.MouseMovement) then
+        Touch.F.Position = UDim2.new(0, I.Position.X, 0, I.Position.Y)
+    end
     if not Drag then return end
     local Match = I == Drag.Input or (Drag.Input.UserInputType == Enum.UserInputType.MouseButton1 and I.UserInputType == Enum.UserInputType.MouseMovement)
     if not Match then return end
@@ -726,8 +804,9 @@ Connect(UserInputService.InputChanged, function(I)
 end)
 
 Connect(UserInputService.InputEnded, function(I)
-    if not Drag then return end
-    if I == Drag.Input or (IsPress(I) and I.UserInputType == Drag.Input.UserInputType) then
+    if not IsPress(I) then return end
+    DropTouch()
+    if Drag and (I == Drag.Input or I.UserInputType == Drag.Input.UserInputType) then
         if Drag.Moved then Play("tick", 1.1) end
         Drag, Held = nil, false
     end
@@ -738,14 +817,13 @@ Connect(RunService.RenderStepped, function(Dt)
     Dt = math.min(Dt, 1 / 20)
     Elapsed = Elapsed + Dt
     for _, S in ipairs(Spinners) do S.G.Rotation = (Elapsed * 230 * S.Dir) % 360 end
+    EdgeGradient.Rotation = (30 + Elapsed * 8) % 360
     local Follow = 1 - math.exp(-Dt * 16)
     PosX = PosX + (TargetX - PosX) * Follow
     PosY = PosY + (TargetY - PosY) * Follow
     Root.Position = UDim2.new(PosX, 0, PosY, 0)
     Stretch = Stretch + ((Held and 1 or 0) - Stretch) * (1 - math.exp(-Dt * 14))
-    if Stretch > 0.001 or Body.Size.X.Offset ~= 0 then
-        Body.Size = UDim2.new(1, 24 * Stretch, 1, 16 * Stretch)
-    end
+    Body.Size = UDim2.new(1, 54 * Stretch, 1, 38 * Stretch)
 end)
 
 local Rows, Selected, Busy, Released = {}, nil, false, false
@@ -754,19 +832,21 @@ local Entries = {}
 local function Say(Str, Color)
     Status.TextColor3 = Color or GREY
     Tw(Status, 0.12, { TextTransparency = 1 }, Enum.EasingStyle.Sine)
-    task.delay(0.13, function()
-        if not Alive then return end
+    At(0.13, function()
         Status.Text = Str
-        Status.Position = UDim2.new(0.5, -280, 0.5, 36)
-        Tw(Status, 0.3, { Position = UDim2.new(0.5, -280, 0.5, 26), TextTransparency = 0 })
+        Status.Position = UDim2.new(0, W / 2 - 280, 0, StatusY + 12)
+        Tw(Status, 0.3, { Position = UDim2.new(0, W / 2 - 280, 0, StatusY), TextTransparency = 0 })
+        Play("tick", 1.2)
     end)
 end
+
+local ROW_ON, ROW_OFF = Color3.fromRGB(78, 78, 84), Color3.fromRGB(0, 0, 0)
 
 local function Pick(Index, Quiet)
     Selected = Index
     for i, R in ipairs(Rows) do
         local On = i == Index
-        Tw(R.Frame, 0.22, { BackgroundTransparency = On and 0.1 or 0.45 }, Enum.EasingStyle.Sine)
+        Tw(R.Frame, 0.22, { BackgroundTransparency = On and 0.2 or 0.55, BackgroundColor3 = On and ROW_ON or ROW_OFF }, Enum.EasingStyle.Sine)
         Tw(R.Name, 0.22, { TextTransparency = On and 0 or 0.3 }, Enum.EasingStyle.Sine)
     end
     if not Quiet then Play("click", 1.1) end
@@ -783,25 +863,23 @@ local function BuildRows(List)
     Rows, Selected = {}, nil
     Entries = List
     Empty.Visible = #List == 0
-    Scroll.CanvasSize = UDim2.new(0, 0, 0, #List * ROW_P + 4)
+    Scroll.CanvasSize = UDim2.new(0, 0, 0, #List * ROW_P)
     Scroll.CanvasPosition = Vector2.new(0, 0)
     local Start = 1
     for i, Entry in ipairs(List) do
         if Entry.GameId and tonumber(Entry.GameId) == game.GameId then Start = i break end
     end
     for i, Entry in ipairs(List) do
-        local Y = (i - 1) * ROW_P + 4
-        local Row = New("CanvasGroup", { Position = UDim2.new(0, 0, 0, Y + 36), Size = UDim2.new(0, LIST_W, 0, ROW_H),
-            BackgroundColor3 = Color3.fromRGB(22, 22, 25), BackgroundTransparency = 0.45, GroupTransparency = 1 }, Scroll)
-        Corner(Row, 14)
-        local Label = Txt(Row, tostring(Entry.Name), 25, UDim2.new(0, 70, 0, 0), UDim2.new(1, -140, 1, 0), WHITE)
+        local Y = (i - 1) * ROW_P
+        local Row = New("CanvasGroup", { Position = UDim2.new(0, 0, 0, Y + 30), Size = UDim2.new(0, LIST_W, 0, ROW_H),
+            BackgroundColor3 = ROW_OFF, BackgroundTransparency = 0.55, GroupTransparency = 1 }, Scroll)
+        Corner(Row, 12)
+        local Label = Txt(Row, tostring(Entry.Name), 24, UDim2.new(0, 72, 0, 0), UDim2.new(1, -144, 1, 0), WHITE)
         Label.TextTransparency = 0.3
-        local Icon = IconOf(Entry)
-        local Pic
-        if Icon then
-            Pic = New("ImageLabel", { BackgroundTransparency = 1, Position = UDim2.new(0, 12, 0, 9), Size = UDim2.new(0, 44, 0, 44) }, Row)
+        if IconOf(Entry) then
+            local Pic = New("ImageLabel", { BackgroundTransparency = 1, Position = UDim2.new(0, 12, 0, 7), Size = UDim2.new(0, 44, 0, 44) }, Row)
             Corner(Pic, 10)
-            SetCustomImage(Pic, Icon, function() Pic.Visible = false end)
+            SetCustomImage(Pic, IconOf(Entry), function() Pic.Visible = false end)
         else
             Label.Position = UDim2.new(0, 20, 0, 0)
             Label.Size = UDim2.new(1, -40, 1, 0)
@@ -811,13 +889,11 @@ local function BuildRows(List)
         Connect(Hit.Activated, function()
             if not Busy then Pick(i) end
         end)
-        local Delay = math.min(i - 1, 10) * 0.07
+        local Delay = math.min(i - 1, 8) * 0.07
         Tw(Row, 0.65, { Position = UDim2.new(0, 0, 0, Y) }, nil, Delay)
         Tw(Row, 0.5, { GroupTransparency = 0 }, Enum.EasingStyle.Sine, Delay)
         if i <= 6 then
-            task.delay(Delay + 0.05, function()
-                if Alive then Play("tick", 0.85 + i * 0.07) end
-            end)
+            At(Delay + 0.05, function() Play("tick", 0.85 + i * 0.07) end)
         end
     end
     if #List > 0 then Pick(Start, true) end
@@ -846,20 +922,43 @@ end
 local function Download(Url)
     Url = Raw(Url)
     local Joint = string.find(Url, "?", 1, true) and "&" or "?"
-    local Ok, Body = pcall(function() return game:HttpGet(Url .. Joint .. "t=" .. math.floor(os.clock() * 1000), true) end)
-    if not Ok or type(Body) ~= "string" or Body == "" then return nil end
-    return Body
+    local Ok, Data = pcall(function() return game:HttpGet(Url .. Joint .. "t=" .. math.floor(os.clock() * 1000), true) end)
+    if not Ok or type(Data) ~= "string" or Data == "" then return nil end
+    return Data
 end
 
-local function Release()
+local function Handoff()
     if Released or not Alive then return end
-    Released = true
+    Released, Locked, Held, Drag = true, true, false, nil
+    Play("release", 0.9)
+    Tw(ViewText, 0.3, { TextTransparency = 1 }, Enum.EasingStyle.Sine)
+    Tw(BadgeScale, 0.35, { Scale = 0 })
+    Tw(RingA, 0.55, { Size = UDim2.new(0, 480, 0, 480) })
+    Tw(RingB, 0.65, { Size = UDim2.new(0, 390, 0, 390) })
+    Tw(RingALine, 0.5, { Transparency = 1 }, Enum.EasingStyle.Sine)
+    Tw(RingBLine, 0.55, { Transparency = 1 }, Enum.EasingStyle.Sine)
+    At(0.8, function()
+        Tw(Body, 0.3, { BackgroundTransparency = 1 }, Enum.EasingStyle.Sine)
+        Tw(Edge, 0.3, { Transparency = 1 }, Enum.EasingStyle.Sine)
+        Tw(Wallpaper, 0.3, { ImageTransparency = 1 }, Enum.EasingStyle.Sine)
+        for _, Fade1 in ipairs({ Shade }) do Tw(Fade1, 0.3, { BackgroundTransparency = 1 }, Enum.EasingStyle.Sine) end
+    end)
+    At(1.2, function() MarkFade(1, 0.3) end)
+    task.delay(1.8, Cleanup)
+end
+
+local function Plain()
+    if Released or not Alive then return end
+    Released, Locked, Held, Drag = true, true, false, nil
     Tw(ViewText, 0.3, { TextTransparency = 1 }, Enum.EasingStyle.Sine)
     Tw(BadgeScale, 0.3, { Scale = 0 })
-    Tw(ViewRingLine, 0.3, { Transparency = 1 }, Enum.EasingStyle.Sine)
-    Tw(ViewRingLine2, 0.3, { Transparency = 1 }, Enum.EasingStyle.Sine)
+    Tw(RingALine, 0.3, { Transparency = 1 }, Enum.EasingStyle.Sine)
+    Tw(RingBLine, 0.3, { Transparency = 1 }, Enum.EasingStyle.Sine)
+    MarkFade(1, 0.4)
     Tw(Body, 0.55, { BackgroundTransparency = 1 }, Enum.EasingStyle.Sine)
+    Tw(Edge, 0.55, { Transparency = 1 }, Enum.EasingStyle.Sine)
     Tw(Wallpaper, 0.55, { ImageTransparency = 1 }, Enum.EasingStyle.Sine)
+    Tw(Shade, 0.55, { BackgroundTransparency = 1 }, Enum.EasingStyle.Sine)
     task.delay(0.9, Cleanup)
 end
 
@@ -868,15 +967,18 @@ local function BackToList(Message)
     ViewText.TextColor3 = RED
     Play("error")
     task.wait(2)
-    if not Alive then return end
+    if not Alive or Released then return end
     Tw(ViewText, 0.25, { TextTransparency = 1 }, Enum.EasingStyle.Sine)
     Tw(BadgeScale, 0.25, { Scale = 0 })
+    Tw(RingALine, 0.25, { Transparency = 1 }, Enum.EasingStyle.Sine)
+    Tw(RingBLine, 0.25, { Transparency = 1 }, Enum.EasingStyle.Sine)
     task.wait(0.3)
-    if not Alive then return end
+    if not Alive or Released then return end
     View.Visible = false
+    MarkBig(0.7)
     Content.Visible = true
     Busy = false
-    Tw(Content, 0.4, { GroupTransparency = 0 }, Enum.EasingStyle.Sine)
+    Tw(Content, 0.5, { GroupTransparency = 0 }, Enum.EasingStyle.Sine, 0.3)
 end
 
 local function Launch()
@@ -886,34 +988,41 @@ local function Launch()
     Busy = true
     Play("click")
     Tw(Content, 0.3, { GroupTransparency = 1 }, Enum.EasingStyle.Sine)
-    SetCustomImage(BadgePic, IconOf(Entry) or "")
-    BadgePic.Visible = IconOf(Entry) ~= nil
+    local Icon = IconOf(Entry)
+    SetCustomImage(BadgePic, Icon or "")
+    BadgePic.Visible = Icon ~= nil
+    BadgeLetter.Text = Icon and "" or string.upper(string.sub(Entry.Name, 1, 1))
     ViewText.Text = "Loading " .. tostring(Entry.Name)
     ViewText.TextColor3 = WHITE
     BadgeScale.Scale = 0
-    task.delay(0.3, function()
-        if not Alive then return end
+    RingA.Size, RingB.Size = UDim2.new(0, 230, 0, 230), UDim2.new(0, 150, 0, 150)
+    At(0.3, function()
         Content.Visible = false
+        MarkSmall(0.75)
+        Play("release", 0.9)
+    end)
+    At(0.85, function()
         View.Visible = true
         Play("open", 1.3)
-        Tw(BadgeScale, 0.5, { Scale = 1 }, Enum.EasingStyle.Back)
-        Tw(ViewRingLine, 0.3, { Transparency = 0.2 }, Enum.EasingStyle.Sine)
-        Tw(ViewRingLine2, 0.3, { Transparency = 0 }, Enum.EasingStyle.Sine)
+        Tw(BadgeScale, 0.55, { Scale = 1 })
+        Tw(RingALine, 0.3, { Transparency = 0.2 }, Enum.EasingStyle.Sine)
+        Tw(RingBLine, 0.3, { Transparency = 0 }, Enum.EasingStyle.Sine)
         Tw(ViewText, 0.4, { TextTransparency = 0 }, Enum.EasingStyle.Sine)
     end)
     task.spawn(function()
         local Started = os.clock()
-        local Body2 = Download(Entry.URL)
-        local Fn = Body2 and loadstring(Body2)
-        local Wait = 1.4 - (os.clock() - Started)
+        local Data = Download(Entry.URL)
+        local Fn = Data and loadstring(Data)
+        local Wait = 1.8 - (os.clock() - Started)
         if Wait > 0 then task.wait(Wait) end
         if not Alive then return end
         if not Fn then
             BackToList("Could not load this game")
             return
         end
-        Env.SkarnBoot = { Active = true, Ready = Release, Game = Entry.Name }
-        task.delay(Config.EsperaMaxima, Release)
+        Env.SkarnBoot = { Active = true, Ready = Handoff, Game = Entry.Name, Delay = 0.9,
+            Anchor = function() return Vector2.new(PosX, PosY) end }
+        task.delay(Config.EsperaMaxima, Plain)
         local Ok = pcall(Fn)
         if not Alive then return end
         if not Ok then
@@ -922,7 +1031,7 @@ local function Launch()
             return
         end
         task.wait(0.6)
-        Release()
+        Plain()
     end)
 end
 
@@ -932,28 +1041,15 @@ end)
 Connect(LoadButton.InputEnded, function() Tw(LoadButton, 0.25, { BackgroundTransparency = 0.88 }, Enum.EasingStyle.Sine) end)
 Connect(LoadButton.Activated, Launch)
 
-local Running = false
-local function Start()
-    if Running then return end
-    Running = true
-    Retry.Visible = false
-    Shape(320, 190, 95, 0.55, Enum.EasingStyle.Back)
-    Tw(PulseLine, 0.4, { Transparency = 0.05 }, Enum.EasingStyle.Sine)
-    Tw(Status, 0.4, { TextTransparency = 0 }, Enum.EasingStyle.Sine)
-    Status.Text = "Loading..."
-    Status.TextColor3 = GREY
-    local Started = os.clock()
-    task.delay(1.1, function()
-        if Alive and Running and not Retry.Visible and Status.Text == "Loading..." then
-            Say("Connecting to server...")
-            Play("tick", 1.2)
-        end
-    end)
+local ListData, ListState = nil, "loading"
+
+local function Fetch()
+    ListData, ListState = nil, "loading"
     task.spawn(function()
         local List
-        for Try = 1, math.max(1, Config.Reintentos) do
-            local Raw1 = Download(Config.ListaURL)
-            local Fn = Raw1 and loadstring(Raw1)
+        for _ = 1, math.max(1, Config.Reintentos) do
+            local Data = Download(Config.ListaURL)
+            local Fn = Data and loadstring(Data)
             if Fn then
                 local Ok, Result = pcall(Fn)
                 if Ok then List = Valid(Result) end
@@ -962,34 +1058,64 @@ local function Start()
             task.wait(1.2)
         end
         if not Alive then return end
-        local Wait = Config.TiempoMinimo - (os.clock() - Started)
-        if Wait > 0 then task.wait(Wait) end
+        ListData, ListState = List, List and "ok" or "fail"
+    end)
+end
+
+local function Listing()
+    task.spawn(function()
+        while Alive and ListState == "loading" do task.wait(0.1) end
         if not Alive then return end
-        if not List then
-            Running = false
+        if ListState == "fail" then
             Play("error")
-            Tw(PulseLine, 0.3, { Transparency = 1 }, Enum.EasingStyle.Sine)
-            Shape(580, 190, 95, 0.5)
+            Tw(SpinLine, 0.3, { Transparency = 1 }, Enum.EasingStyle.Sine)
             Say("Could not load the games list. Tap to retry.", RED)
             Retry.Visible = true
             return
         end
-        Play("release", 1.05)
-        Tw(PulseLine, 0.25, { Transparency = 1 }, Enum.EasingStyle.Sine)
         Tw(Status, 0.25, { TextTransparency = 1 }, Enum.EasingStyle.Sine)
-        Shape(W, H, 18, 1)
-        Tw(Wallpaper, 0.9, { ImageTransparency = 1 - Config.FondoOpacidad / 100 }, Enum.EasingStyle.Sine, 0.2)
-        task.wait(0.55)
+        Tw(SpinLine, 0.25, { Transparency = 1 }, Enum.EasingStyle.Sine)
+        task.wait(0.3)
         if not Alive then return end
         Content.Visible = true
         Tw(Content, 0.5, { GroupTransparency = 0 }, Enum.EasingStyle.Sine)
-        BuildRows(List)
+        BuildRows(ListData)
         Play("ready")
-        Running = false
     end)
 end
 
-Connect(Retry.Activated, Start)
+Connect(Retry.Activated, function()
+    Retry.Visible = false
+    Status.TextTransparency = 1
+    Status.Text = "Loading..."
+    Status.TextColor3 = GREY
+    Tw(Status, 0.4, { TextTransparency = 0 }, Enum.EasingStyle.Sine)
+    Tw(SpinLine, 0.3, { Transparency = 0.05 }, Enum.EasingStyle.Sine)
+    Fetch()
+    Listing()
+end)
 
+Fetch()
 Play("load")
-Start()
+Tw(Grow, 1.8, { Size = UDim2.new(0, PillW, 0, PillH) })
+Tw(GrowScale, 1.8, { Scale = 1 })
+Tw(Body, 1.5, { BackgroundTransparency = 0.2 }, Enum.EasingStyle.Sine)
+Tw(Edge, 1.5, { Transparency = 0 }, Enum.EasingStyle.Sine)
+Tw(Shade, 1.5, { BackgroundTransparency = 0 }, Enum.EasingStyle.Sine)
+Tw(SpinLine, 0.9, { Transparency = 0.05 }, Enum.EasingStyle.Sine, 0.9)
+Tw(Status, 0.9, { TextTransparency = 0 }, Enum.EasingStyle.Sine, 1.1)
+
+At(3.2, function()
+    Play("release", 1.05)
+    Shape(W, H, 18, 1.2)
+    Tw(Wallpaper, 1.1, { ImageTransparency = 1 - Config.FondoOpacidad / 100 }, Enum.EasingStyle.Sine, 0.2)
+    StatusY = 322
+    Tw(SpinRing, 1, { Position = UDim2.new(0, W / 2, 0, 388), Size = UDim2.new(0, 46, 0, 46) })
+    Say("Connecting to server...")
+    MarkFade(0, 0.8)
+    MarkBig(1)
+end)
+At(4.6, function()
+    Say("Logging in as <font color=\"rgb(40,235,70)\">" .. string.upper(LocalPlayer.Name) .. "</font>")
+end)
+At(5.9, Listing)
