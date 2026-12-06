@@ -1,4 +1,10 @@
 return {
+    Tema = {
+        Fondo = {
+            Id = "86047516625986",
+        },
+        FondoOpacidad = 45,
+    },
     {
         Name = "Test",
         Icon = "",
