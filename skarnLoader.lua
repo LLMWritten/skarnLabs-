@@ -4,13 +4,13 @@ local UserInputService = game:GetService("UserInputService")
 local Players = game:GetService("Players")
 local ContentProvider = game:GetService("ContentProvider")
 local SoundService = game:GetService("SoundService")
+local HttpService = game:GetService("HttpService")
 local CoreGui = (cloneref and cloneref(game:GetService("CoreGui"))) or game:GetService("CoreGui")
 local LocalPlayer = Players.LocalPlayer
 local Env = (getgenv and getgenv()) or _G
 
 local Config = {
     ListaURL = "https://raw.githubusercontent.com/LLMWritten/skarnLabs-/refs/heads/main/SkanGames.lua",
-    FondoId = "86047516625986",
     FondoOpacidad = 45,
     LogoId = "71813321884703",
     LogoAncho = 300,
@@ -30,6 +30,7 @@ if Env.SkarnLoaderCleanup then pcall(Env.SkarnLoaderCleanup) end
 
 local W, H = 1052, 528
 local WHITE = Color3.new(1, 1, 1)
+local SILVER = Color3.fromRGB(214, 214, 216)
 local RED = Color3.fromRGB(235, 70, 70)
 local GREY = Color3.fromRGB(190, 190, 190)
 local Alive = true
@@ -561,7 +562,7 @@ local function Play(Name, Pitch)
     end)
 end
 
-local function SetCustomImage(Image, Id, OnFail)
+local function SetCustomImage(Image, Id, OnFail, OnDone)
     Id = string.gsub(tostring(Id or ""), "%s", "")
     local Token = {}
     ImageToken[Image] = Token
@@ -571,7 +572,11 @@ local function SetCustomImage(Image, Id, OnFail)
         return
     end
     local Number = string.match(Id, "^%d+$") or string.match(Id, "^rbxassetid://(%d+)$")
-    if not Number then Image.Image = Id return end
+    if not Number then
+        Image.Image = Id
+        if OnDone then OnDone() end
+        return
+    end
     task.spawn(function()
         local Url = "rbxassetid://" .. Number
         pcall(function()
@@ -595,6 +600,7 @@ local function SetCustomImage(Image, Id, OnFail)
         end
         if not Alive or ImageToken[Image] ~= Token then return end
         Image.Image = Url
+        if OnDone then OnDone() end
     end)
 end
 
@@ -650,7 +656,6 @@ local EdgeGradient = New("UIGradient", { Color = Gray({ { 0, 12 }, { 0.22, 172 }
 local Wallpaper = New("ImageLabel", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Crop,
     ImageTransparency = 1, ZIndex = 1 }, Body)
 local WallpaperCorner = Corner(Wallpaper, PillH / 2)
-SetCustomImage(Wallpaper, Config.FondoId)
 
 local Shade = New("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 1, ZIndex = 1 }, Body)
 local ShadeCorner = Corner(Shade, PillH / 2)
@@ -666,11 +671,71 @@ local function Shape(Wide, Tall, Radius, Time, Style)
     Tw(ShadeCorner, Time, { CornerRadius = UDim.new(0, Radius) }, Style)
 end
 
-local function Ring(Parent, Size, Thick, Pos, Dir, Tl)
+local SAVED_FILE = "skarn_theme.json"
+local Anim = nil
+local WallTarget = 1 - Config.FondoOpacidad / 100
+
+local function IsSheet(S)
+    return type(S) == "table" and tonumber(S.frameSizeX) ~= nil and tonumber(S.frameSizeY) ~= nil and tonumber(S.columns) ~= nil
+end
+
+local function Normalize(Source)
+    if type(Source) ~= "table" then return nil end
+    local Out = {}
+    local F = Source.Fondo
+    if type(F) == "table" then
+        Out.Id = F.Id or F.id
+        Out.Sheet = F
+    elseif F ~= nil then
+        Out.Id = F
+    end
+    Out.Id = Out.Id or Source.Id or Source.FondoId
+    Out.Sheet = Out.Sheet or Source.Sheet
+    Out.Opacity = tonumber(Source.Opacity or Source.FondoOpacidad)
+    if Out.Id == nil or string.gsub(tostring(Out.Id), "%s", "") == "" then return nil end
+    return Out
+end
+
+local function ReadSaved()
+    local Ok, Data = pcall(function()
+        if isfile and readfile and isfile(SAVED_FILE) then
+            return HttpService:JSONDecode(readfile(SAVED_FILE))
+        end
+    end)
+    if Ok then return Normalize(Data) end
+    return nil
+end
+
+local SavedTheme = ReadSaved()
+
+local function ApplyBackground(T)
+    if not T then return end
+    Anim = nil
+    local Sheet = IsSheet(T.Sheet) and T.Sheet or nil
+    if Sheet then
+        local Cols = math.max(1, math.floor(tonumber(Sheet.columns)))
+        local Lines = math.max(1, math.floor(tonumber(Sheet.rows) or 1))
+        Wallpaper.ImageRectSize = Vector2.new(tonumber(Sheet.frameSizeX), tonumber(Sheet.frameSizeY))
+        Wallpaper.ImageRectOffset = Vector2.new(0, 0)
+        Anim = { FX = tonumber(Sheet.frameSizeX), FY = tonumber(Sheet.frameSizeY), Cols = Cols,
+            Total = math.max(1, math.floor(tonumber(Sheet.totalFrames) or Cols * Lines)),
+            Rate = math.max(1, tonumber(Sheet.frameRate) or 24), T = 0, Last = -1 }
+    else
+        Wallpaper.ImageRectSize = Vector2.new(0, 0)
+        Wallpaper.ImageRectOffset = Vector2.new(0, 0)
+    end
+    Shade.Visible = not (Sheet and Sheet.noGradient == true)
+    WallTarget = 1 - (T.Opacity or Config.FondoOpacidad) / 100
+    SetCustomImage(Wallpaper, T.Id, nil, function()
+        if Alive then Tw(Wallpaper, 1.2, { ImageTransparency = WallTarget }, Enum.EasingStyle.Sine) end
+    end)
+end
+
+local function Ring(Parent, Size, Thick, Pos, Dir, Tl, Color)
     local R = New("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = Pos, Size = UDim2.new(0, Size, 0, Size),
         BackgroundTransparency = 1, ZIndex = 3 }, Parent)
     Corner(R, 400)
-    local S = New("UIStroke", { Color = WHITE, Thickness = Thick, Transparency = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, R)
+    local S = New("UIStroke", { Color = Color or WHITE, Thickness = Thick, Transparency = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, R)
     local G = Fade(S, 0, Tl * 0.45, Tl)
     table.insert(Spinners, { G = G, Dir = Dir })
     return R, S
@@ -734,19 +799,16 @@ LoadText.FontFace = JuraFont(Enum.FontWeight.Bold)
 
 local View = New("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.new(0, W, 0, H),
     BackgroundTransparency = 1, Visible = false, ZIndex = 4 }, Body)
-local CX, CY = W / 2, H / 2 + 16
-local RingA, RingALine = Ring(View, 230, 10, UDim2.new(0, CX, 0, CY), -0.7, 0.62)
-local RingB, RingBLine = Ring(View, 150, 6, UDim2.new(0, CX, 0, CY), 1.1, 0.5)
-local Badge = New("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, CX, 0, CY), Size = UDim2.new(0, 104, 0, 104),
-    BackgroundColor3 = Color3.fromRGB(8, 8, 10), BackgroundTransparency = 0.15, ZIndex = 4 }, View)
+local CX, CY = W / 2, 290
+local RingA, RingALine = Ring(View, 430, 15, UDim2.new(0, CX, 0, CY), -0.55, 0.62, SILVER)
+local RingB, RingBLine = Ring(View, 40, 7, UDim2.new(0, CX, 0, CY), 0.8, 0.5, SILVER)
+local Badge = New("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, CX, 0, CY), Size = UDim2.new(0, 96, 0, 96),
+    BackgroundColor3 = Color3.fromRGB(8, 8, 10), BackgroundTransparency = 0.15, ZIndex = 4, Visible = false }, View)
 Corner(Badge, 22)
 local BadgeScale = New("UIScale", { Scale = 0 }, Badge)
 local BadgePic = New("ImageLabel", { BackgroundTransparency = 1, Position = UDim2.new(0, 6, 0, 6), Size = UDim2.new(1, -12, 1, -12), ZIndex = 5 }, Badge)
 Corner(BadgePic, 17)
-local BadgeLetter = Txt(Badge, "", 56, UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 1, 0), WHITE)
-BadgeLetter.ZIndex = 5
-BadgeLetter.FontFace = JuraFont(Enum.FontWeight.Bold)
-local ViewText = Txt(View, "", 24, UDim2.new(0, 126, 0, H / 2 + 126), UDim2.new(0, W - 252, 0, 34), WHITE)
+local ViewText = Txt(View, "", 24, UDim2.new(0, 126, 0, CY + 112), UDim2.new(0, W - 252, 0, 34), WHITE)
 ViewText.ZIndex = 5
 ViewText.TextTransparency = 1
 
@@ -757,9 +819,9 @@ local function DropTouch()
     local T = Touch
     if not T then return end
     Touch = nil
-    Tw(T.F, 0.35, { Size = UDim2.new(0, 78, 0, 78) })
-    Tw(T.S, 0.35, { Transparency = 1 }, Enum.EasingStyle.Sine)
-    task.delay(0.37, function() T.F:Destroy() end)
+    Tw(T.Scale, 0.5, { Scale = 1.5 })
+    for _, Disk in ipairs(T.Disks) do Tw(Disk, 0.42, { BackgroundTransparency = 1 }, Enum.EasingStyle.Sine) end
+    task.delay(0.55, function() T.F:Destroy() end)
 end
 
 Connect(UserInputService.InputBegan, function(I)
@@ -767,12 +829,18 @@ Connect(UserInputService.InputBegan, function(I)
     DropTouch()
     local P = I.Position
     local F = New("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, P.X, 0, P.Y),
-        Size = UDim2.new(0, 14, 0, 14), BackgroundTransparency = 1 }, Particles)
-    Corner(F, 100)
-    local S = New("UIStroke", { Color = WHITE, Thickness = 2.4, Transparency = 0.15 }, F)
-    Fade(S, 0, 0.4, 0.2, 45)
-    Tw(F, 0.25, { Size = UDim2.new(0, 56, 0, 56) }, Enum.EasingStyle.Back)
-    Touch = { F = F, S = S }
+        Size = UDim2.new(0, 84, 0, 84), BackgroundTransparency = 1 }, Particles)
+    local TouchScale = New("UIScale", { Scale = 0.25 }, F)
+    local Disks = {}
+    for _, D in ipairs({ { 84, 0.93 }, { 58, 0.88 }, { 30, 0.8 } }) do
+        local Disk = New("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0),
+            Size = UDim2.new(0, D[1], 0, D[1]), BackgroundColor3 = WHITE, BackgroundTransparency = 1 }, F)
+        Corner(Disk, 100)
+        Tw(Disk, 0.18, { BackgroundTransparency = D[2] }, Enum.EasingStyle.Sine)
+        table.insert(Disks, Disk)
+    end
+    Tw(TouchScale, 0.3, { Scale = 1 })
+    Touch = { F = F, Scale = TouchScale, Disks = Disks }
 end)
 
 local PosX, PosY, TargetX, TargetY = 0.5, 0.5, 0.5, 0.5
@@ -818,6 +886,14 @@ Connect(RunService.RenderStepped, function(Dt)
     Elapsed = Elapsed + Dt
     for _, S in ipairs(Spinners) do S.G.Rotation = (Elapsed * 230 * S.Dir) % 360 end
     EdgeGradient.Rotation = (30 + Elapsed * 8) % 360
+    if Anim then
+        Anim.T = Anim.T + Dt
+        local N = math.floor(Anim.T * Anim.Rate) % Anim.Total
+        if N ~= Anim.Last then
+            Anim.Last = N
+            Wallpaper.ImageRectOffset = Vector2.new((N % Anim.Cols) * Anim.FX, math.floor(N / Anim.Cols) * Anim.FY)
+        end
+    end
     local Follow = 1 - math.exp(-Dt * 16)
     PosX = PosX + (TargetX - PosX) * Follow
     PosY = PosY + (TargetY - PosY) * Follow
@@ -826,6 +902,7 @@ Connect(RunService.RenderStepped, function(Dt)
     Body.Size = UDim2.new(1, 54 * Stretch, 1, 38 * Stretch)
 end)
 
+local ThemeRaw = nil
 local Rows, Selected, Busy, Released = {}, nil, false, false
 local Entries = {}
 
@@ -927,40 +1004,56 @@ local function Download(Url)
     return Data
 end
 
-local function Handoff()
-    if Released or not Alive then return end
-    Released, Locked, Held, Drag = true, true, false, nil
-    Play("release", 0.9)
+local Breaths = {}
+local RingsStart = 0
+local BootRef = nil
+
+local function BurstOut()
+    for _, B in ipairs(Breaths) do B:Cancel() end
+    Breaths = {}
     Tw(ViewText, 0.3, { TextTransparency = 1 }, Enum.EasingStyle.Sine)
     Tw(BadgeScale, 0.35, { Scale = 0 })
-    Tw(RingA, 0.55, { Size = UDim2.new(0, 480, 0, 480) })
-    Tw(RingB, 0.65, { Size = UDim2.new(0, 390, 0, 390) })
+    Tw(RingA, 0.55, { Size = UDim2.new(0, 480, 0, 480) }, Enum.EasingStyle.Quart)
+    Tw(RingB, 0.65, { Size = UDim2.new(0, 390, 0, 390) }, Enum.EasingStyle.Quart)
     Tw(RingALine, 0.5, { Transparency = 1 }, Enum.EasingStyle.Sine)
     Tw(RingBLine, 0.55, { Transparency = 1 }, Enum.EasingStyle.Sine)
-    At(0.8, function()
-        Tw(Body, 0.3, { BackgroundTransparency = 1 }, Enum.EasingStyle.Sine)
-        Tw(Edge, 0.3, { Transparency = 1 }, Enum.EasingStyle.Sine)
-        Tw(Wallpaper, 0.3, { ImageTransparency = 1 }, Enum.EasingStyle.Sine)
-        for _, Fade1 in ipairs({ Shade }) do Tw(Fade1, 0.3, { BackgroundTransparency = 1 }, Enum.EasingStyle.Sine) end
-    end)
-    At(1.2, function() MarkFade(1, 0.3) end)
-    task.delay(1.8, Cleanup)
+    for i = 1, 14 do
+        local Angle = (i / 14) * math.pi * 2 + math.random() * 0.4
+        local Size = math.random(6, 11)
+        local Dot = New("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, CX, 0, CY), Size = UDim2.new(0, Size, 0, Size),
+            BackgroundColor3 = SILVER, BackgroundTransparency = 0.1, ZIndex = 5 }, View)
+        Corner(Dot, Size)
+        local Reach = 200 + math.random() * 90
+        Tw(Dot, 0.7, { Position = UDim2.new(0, CX + math.cos(Angle) * Reach, 0, CY + math.sin(Angle) * Reach * 0.75),
+            BackgroundTransparency = 1, Size = UDim2.new(0, 2, 0, 2) }, Enum.EasingStyle.Quart)
+        task.delay(0.75, function() Dot:Destroy() end)
+    end
+    Play("release", 1.1)
 end
 
-local function Plain()
+local function Finish(HandOff)
     if Released or not Alive then return end
     Released, Locked, Held, Drag = true, true, false, nil
-    Tw(ViewText, 0.3, { TextTransparency = 1 }, Enum.EasingStyle.Sine)
-    Tw(BadgeScale, 0.3, { Scale = 0 })
-    Tw(RingALine, 0.3, { Transparency = 1 }, Enum.EasingStyle.Sine)
-    Tw(RingBLine, 0.3, { Transparency = 1 }, Enum.EasingStyle.Sine)
-    MarkFade(1, 0.4)
-    Tw(Body, 0.55, { BackgroundTransparency = 1 }, Enum.EasingStyle.Sine)
-    Tw(Edge, 0.55, { Transparency = 1 }, Enum.EasingStyle.Sine)
-    Tw(Wallpaper, 0.55, { ImageTransparency = 1 }, Enum.EasingStyle.Sine)
-    Tw(Shade, 0.55, { BackgroundTransparency = 1 }, Enum.EasingStyle.Sine)
-    task.delay(0.9, Cleanup)
+    task.spawn(function()
+        local Wait = RingsStart + 2 - os.clock()
+        if Wait > 0 then task.wait(Wait) end
+        if not Alive then return end
+        BurstOut()
+        task.wait(0.55)
+        if not Alive then return end
+        if HandOff and BootRef then BootRef.Go = true end
+        local Time = HandOff and 0.45 or 0.55
+        Tw(Body, Time, { BackgroundTransparency = 1 }, Enum.EasingStyle.Sine)
+        Tw(Edge, Time, { Transparency = 1 }, Enum.EasingStyle.Sine)
+        Tw(Wallpaper, Time, { ImageTransparency = 1 }, Enum.EasingStyle.Sine)
+        Tw(Shade, Time, { BackgroundTransparency = 1 }, Enum.EasingStyle.Sine)
+        if HandOff then At(0.5, function() MarkFade(1, 0.35) end) else MarkFade(1, 0.4) end
+        task.delay(1.4, Cleanup)
+    end)
 end
+
+local function Handoff() Finish(true) end
+local function Plain() Finish(false) end
 
 local function BackToList(Message)
     ViewText.Text = Message
@@ -968,6 +1061,8 @@ local function BackToList(Message)
     Play("error")
     task.wait(2)
     if not Alive or Released then return end
+    for _, B in ipairs(Breaths) do B:Cancel() end
+    Breaths = {}
     Tw(ViewText, 0.25, { TextTransparency = 1 }, Enum.EasingStyle.Sine)
     Tw(BadgeScale, 0.25, { Scale = 0 })
     Tw(RingALine, 0.25, { Transparency = 1 }, Enum.EasingStyle.Sine)
@@ -990,38 +1085,52 @@ local function Launch()
     Tw(Content, 0.3, { GroupTransparency = 1 }, Enum.EasingStyle.Sine)
     local Icon = IconOf(Entry)
     SetCustomImage(BadgePic, Icon or "")
-    BadgePic.Visible = Icon ~= nil
-    BadgeLetter.Text = Icon and "" or string.upper(string.sub(Entry.Name, 1, 1))
+    Badge.Visible = Icon ~= nil
     ViewText.Text = "Loading " .. tostring(Entry.Name)
     ViewText.TextColor3 = WHITE
     BadgeScale.Scale = 0
-    RingA.Size, RingB.Size = UDim2.new(0, 230, 0, 230), UDim2.new(0, 150, 0, 150)
+    RingA.Size, RingB.Size = UDim2.new(0, 430, 0, 430), UDim2.new(0, 40, 0, 40)
     At(0.3, function()
         Content.Visible = false
         MarkSmall(0.75)
         Play("release", 0.9)
     end)
     At(0.85, function()
+        RingsStart = os.clock()
         View.Visible = true
         Play("open", 1.3)
-        Tw(BadgeScale, 0.55, { Scale = 1 })
+        Tw(BadgeScale, 0.5, { Scale = 1 }, Enum.EasingStyle.Back)
         Tw(RingALine, 0.3, { Transparency = 0.2 }, Enum.EasingStyle.Sine)
         Tw(RingBLine, 0.3, { Transparency = 0 }, Enum.EasingStyle.Sine)
+        Tw(RingB, 0.55, { Size = UDim2.new(0, 142, 0, 142) }, Enum.EasingStyle.Back)
+        Tw(RingA, 0.8, { Size = UDim2.new(0, 168, 0, 168) }, Enum.EasingStyle.Quart)
         Tw(ViewText, 0.4, { TextTransparency = 0 }, Enum.EasingStyle.Sine)
+    end)
+    At(1.8, function()
+        if Released then return end
+        local Breathe = TweenInfo.new(1.1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+        local A = TweenService:Create(RingA, Breathe, { Size = UDim2.new(0, 180, 0, 180) })
+        local B = TweenService:Create(RingB, Breathe, { Size = UDim2.new(0, 134, 0, 134) })
+        A:Play()
+        B:Play()
+        table.insert(Breaths, A)
+        table.insert(Breaths, B)
     end)
     task.spawn(function()
         local Started = os.clock()
         local Data = Download(Entry.URL)
         local Fn = Data and loadstring(Data)
-        local Wait = 1.8 - (os.clock() - Started)
+        local Wait = 2.2 - (os.clock() - Started)
         if Wait > 0 then task.wait(Wait) end
         if not Alive then return end
         if not Fn then
             BackToList("Could not load this game")
             return
         end
-        Env.SkarnBoot = { Active = true, Ready = Handoff, Game = Entry.Name, Delay = 0.9,
-            Anchor = function() return Vector2.new(PosX, PosY) end }
+        BootRef = { Active = true, Ready = Handoff, Game = Entry.Name, Go = false, Tema = ThemeRaw,
+            Anchor = function() return Vector2.new(TargetX, TargetY) end,
+            BgTime = function() return Anim and Anim.T or 0 end }
+        Env.SkarnBoot = BootRef
         task.delay(Config.EsperaMaxima, Plain)
         local Ok = pcall(Fn)
         if not Alive then return end
@@ -1052,13 +1161,17 @@ local function Fetch()
             local Fn = Data and loadstring(Data)
             if Fn then
                 local Ok, Result = pcall(Fn)
-                if Ok then List = Valid(Result) end
+                if Ok then
+                    List = Valid(Result)
+                    if List and type(Result) == "table" then ThemeRaw = Result.Tema end
+                end
             end
             if List or not Alive then break end
             task.wait(1.2)
         end
         if not Alive then return end
         ListData, ListState = List, List and "ok" or "fail"
+        if List and not SavedTheme then ApplyBackground(Normalize(ThemeRaw)) end
     end)
 end
 
@@ -1095,6 +1208,7 @@ Connect(Retry.Activated, function()
     Listing()
 end)
 
+if SavedTheme then ApplyBackground(SavedTheme) end
 Fetch()
 Play("load")
 Tw(Grow, 1.8, { Size = UDim2.new(0, PillW, 0, PillH) })
@@ -1108,7 +1222,7 @@ Tw(Status, 0.9, { TextTransparency = 0 }, Enum.EasingStyle.Sine, 1.1)
 At(3.2, function()
     Play("release", 1.05)
     Shape(W, H, 18, 1.2)
-    Tw(Wallpaper, 1.1, { ImageTransparency = 1 - Config.FondoOpacidad / 100 }, Enum.EasingStyle.Sine, 0.2)
+    if Wallpaper.Image ~= "" then Tw(Wallpaper, 1.1, { ImageTransparency = WallTarget }, Enum.EasingStyle.Sine, 0.2) end
     StatusY = 322
     Tw(SpinRing, 1, { Position = UDim2.new(0, W / 2, 0, 388), Size = UDim2.new(0, 46, 0, 46) })
     Say("Connecting to server...")
