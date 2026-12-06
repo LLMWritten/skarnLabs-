@@ -2,7 +2,7 @@ return {
     {
         Name = "Test",
         Universal = true,
-        URL = "https://raw.githubusercontent.com/TU_USUARIO/TU_REPO/main/skarnLabs.lua",
+        URL = "https://gist.github.com/LLMWritten/bec39c565f334288ebc017067e3e18c0",
     },
     {
         Name = "Murder Mystery 2",
