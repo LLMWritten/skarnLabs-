@@ -1,6 +1,3 @@
-local URL_ARCHIVO_2 = "https://gist.github.com/LLMWritten/b99df59f174d1b6ef06bfb201b6e0b63"
-
-
 local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
