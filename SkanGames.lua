@@ -15,7 +15,7 @@ return {
         Name = "Murder Mystery 2",
         Icon = "",
         GameId = 66654135,
-        URL = "https://raw.githubusercontent.com/TU_USUARIO/TU_REPO/main/skarnLabs.lua",
+        URL = "https://gist.githubusercontent.com/LLMWritten/bec39c565f334288ebc017067e3e18c0/raw/ba8899224f7a80b6568b34a88828b46624a209fe/1",
     },
     {
         Name = "Murderers vs Sheriffs Duels",
