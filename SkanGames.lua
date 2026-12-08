@@ -9,7 +9,7 @@ return {
         Name = "Test",
         Icon = "",
         Universal = true,
-        URL = "https://gist.githubusercontent.com/LLMWritten/bec39c565f334288ebc017067e3e18c0/raw",
+        URL = "https://gist.github.com/LLMWritten/bec39c565f334288ebc017067e3e18c0",
     },
     {
         Name = "Murder Mystery 2",
