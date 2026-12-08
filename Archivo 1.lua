@@ -1311,7 +1311,6 @@ local function MakeEmpty(Holder)
 end
 
 local function Reflow(Page, Animate)
-    Page.Token = (Page.Token or 0) + 1
     local Query = string.lower(Page.Query or "")
     local Panels = 0
     for c = 1, 2 do
@@ -1513,43 +1512,6 @@ local function GroupOut(Group, Time)
         end
     end)
 end
-local function Stagger(Page)
-    Page.Token = (Page.Token or 0) + 1
-    local Mine = Page.Token
-    local Limit = PAGE_H * K
-    local Ticks = 0
-    local function Queue(Obj, Delay, From, WithFade, Sound)
-        local Goal = Obj.Position
-        Obj.Visible = false
-        task.delay(Delay, function()
-            if not Alive or Page.Token ~= Mine then return end
-            Obj.Visible = true
-            Obj.Position = Goal + From
-            Tw(Obj, 0.38, { Position = Goal })
-            if WithFade and not Settings.LowEnd then FadeIn(Obj, 0.3) end
-            if Sound and Ticks < 5 then
-                Ticks = Ticks + 1
-                Play("tick", 0.9 + Ticks * 0.08)
-            end
-        end)
-    end
-    for c = 1, 2 do
-        local Order = 0
-        for _, Sec in ipairs(Page.Columns[c]) do
-            local Top = Sec.Panel.Position.Y.Offset
-            if Sec.Panel.Visible and Top < Limit then
-                Queue(Sec.Panel, 0.08 + (c - 1) * 0.07 + Order * 0.06, UDim2.new(0, 0, 0, 46), false, false)
-                for _, Item in ipairs(Sec.Items) do
-                    if Item.Frame.Visible and Top + Item.Frame.Position.Y.Offset < Limit then
-                        Order = Order + 1
-                        Queue(Item.Frame, 0.2 + (c - 1) * 0.04 + Order * 0.07, UDim2.new(0, -40, 0, 0), true, c == 1)
-                    end
-                end
-            end
-        end
-    end
-end
-
 local HoldData = 0
 local function ShowHome(Mode)
     local Intro1 = Mode == true
@@ -1634,7 +1596,6 @@ local function Go(Name)
         Page.Holder.Position = UDim2.new(0, 0, 0, 380)
         Tw(Page.Holder, 0.25, { Position = UDim2.new(0, 0, 0, 0) })
         GroupIn(PageView, 0.5)
-        if Page.Columns then Stagger(Page) end
     else
         HomeView.Visible = false
         Page.Holder.Position = UDim2.new(0, 0, 0, 0)
