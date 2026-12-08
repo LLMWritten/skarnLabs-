@@ -1,4 +1,4 @@
-local URL_ARCHIVO_2 = "https://gist.github.com/LLMWritten/b99df59f174d1b6ef06bfb201b6e0b63"
+local URL_ARCHIVO_2 = "https://raw.githubusercontent.com/LLMWritten/skarnLabs-/refs/heads/main/Archivo%202.lua"
 
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
