@@ -845,6 +845,7 @@ end)
 
 local PosX, PosY, TargetX, TargetY = 0.5, 0.5, 0.5, 0.5
 local Stretch, Held, Drag, Locked = 0, false, nil, false
+local Mirror = nil
 
 Connect(DragArea.InputBegan, function(I)
     if Locked or not IsPress(I) then return end
@@ -894,11 +895,20 @@ Connect(RunService.RenderStepped, function(Dt)
             Wallpaper.ImageRectOffset = Vector2.new((N % Anim.Cols) * Anim.FX, math.floor(N / Anim.Cols) * Anim.FY)
         end
     end
-    local Follow = 1 - math.exp(-Dt * 16)
-    PosX = PosX + (TargetX - PosX) * Follow
-    PosY = PosY + (TargetY - PosY) * Follow
+    local MX, MY, MS
+    if Mirror then
+        local Ok, A, B, C = pcall(Mirror)
+        if Ok and type(A) == "number" and type(B) == "number" and type(C) == "number" then MX, MY, MS = A, B, C end
+    end
+    if MX then
+        PosX, PosY, Stretch = MX, MY, MS
+    else
+        local Follow = 1 - math.exp(-Dt * 16)
+        PosX = PosX + (TargetX - PosX) * Follow
+        PosY = PosY + (TargetY - PosY) * Follow
+        Stretch = Stretch + ((Held and 1 or 0) - Stretch) * (1 - math.exp(-Dt * 14))
+    end
     Root.Position = UDim2.new(PosX, 0, PosY, 0)
-    Stretch = Stretch + ((Held and 1 or 0) - Stretch) * (1 - math.exp(-Dt * 14))
     Body.Size = UDim2.new(1, 54 * Stretch, 1, 38 * Stretch)
 end)
 
@@ -1031,9 +1041,20 @@ local function BurstOut()
     Play("release", 1.1)
 end
 
+local function Take(MirrorFn)
+    local Snap = { X = PosX, Y = PosY, TX = TargetX, TY = TargetY, Stretch = Stretch }
+    if Drag and Drag.Input.UserInputState ~= Enum.UserInputState.End then
+        Snap.Drag = { Input = Drag.Input, Start = Drag.Start, X = Drag.X, Y = Drag.Y, Moved = Drag.Moved }
+    end
+    Locked, Held, Drag = true, false, nil
+    Mirror = MirrorFn
+    DropTouch()
+    return Snap
+end
+
 local function Finish(HandOff)
     if Released or not Alive then return end
-    Released, Locked, Held, Drag = true, true, false, nil
+    Released = true
     task.spawn(function()
         local Wait = RingsStart + 2 - os.clock()
         if Wait > 0 then task.wait(Wait) end
@@ -1041,7 +1062,11 @@ local function Finish(HandOff)
         BurstOut()
         task.wait(0.55)
         if not Alive then return end
-        if HandOff and BootRef then BootRef.Go = true end
+        if HandOff and BootRef then
+            BootRef.Go = true
+        else
+            Locked, Held, Drag = true, false, nil
+        end
         local Time = HandOff and 0.45 or 0.55
         Tw(Body, Time, { BackgroundTransparency = 1 }, Enum.EasingStyle.Sine)
         Tw(Edge, Time, { Transparency = 1 }, Enum.EasingStyle.Sine)
@@ -1127,7 +1152,7 @@ local function Launch()
             BackToList("Could not load this game")
             return
         end
-        BootRef = { Active = true, Ready = Handoff, Game = Entry.Name, Go = false, Tema = ThemeRaw,
+        BootRef = { Active = true, Ready = Handoff, Take = Take, Game = Entry.Name, Go = false, Tema = ThemeRaw,
             Anchor = function() return Vector2.new(TargetX, TargetY) end,
             BgTime = function() return Anim and Anim.T or 0 end }
         Env.SkarnBoot = BootRef
