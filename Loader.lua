@@ -10,7 +10,7 @@ local LocalPlayer = Players.LocalPlayer
 local Env = (getgenv and getgenv()) or _G
 
 local Config = {
-    ListaURL = "https://raw.githubusercontent.com/LLMWritten/skarnLabs-/refs/heads/main/Games.lua",
+    ListaURL = "https://gist.githubusercontent.com/LLMWritten/3c1b5733709a116d9af3fc0dbc4930fb/raw/Games.lua",
     FondoOpacidad = 45,
     LogoId = "71813321884703",
     LogoAncho = 300,
@@ -52,8 +52,22 @@ local function New(Class, Props, Parent)
     return O
 end
 
+local TweenInfos = {}
+local function InfoFor(Time, Style, Delay)
+    local ByStyle = TweenInfos[Style]
+    if not ByStyle then ByStyle = {} TweenInfos[Style] = ByStyle end
+    local ByTime = ByStyle[Time]
+    if not ByTime then ByTime = {} ByStyle[Time] = ByTime end
+    local Info = ByTime[Delay]
+    if not Info then
+        Info = TweenInfo.new(Time, Style, Enum.EasingDirection.Out, 0, false, Delay)
+        ByTime[Delay] = Info
+    end
+    return Info
+end
+
 local function Tw(Obj, Time, Props, Style, Delay)
-    local T = TweenService:Create(Obj, TweenInfo.new(Time, Style or Enum.EasingStyle.Quint, Enum.EasingDirection.Out, 0, false, Delay or 0), Props)
+    local T = TweenService:Create(Obj, InfoFor(Time, Style or Enum.EasingStyle.Quint, Delay or 0), Props)
     T:Play()
     return T
 end
@@ -509,21 +523,49 @@ do
     local Chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
     local Map = {}
     for i = 1, 64 do Map[string.byte(Chars, i)] = i - 1 end
+    local Native
+    for _, Get in ipairs({
+        function() return crypt.base64decode end,
+        function() return crypt.base64.decode end,
+        function() return base64.decode end,
+        function() return base64_decode end,
+        function() return syn.crypt.base64.decode end,
+    }) do
+        local Ok, F = pcall(Get)
+        if Ok and type(F) == "function" then
+            local Done, Out = pcall(F, "QUJDREU=")
+            if Done and Out == "ABCDE" then Native = F break end
+        end
+    end
     local function Decode(Data)
-        local Out = {}
+        if Native then
+            local Ok, Out = pcall(Native, Data)
+            if Ok and type(Out) == "string" and #Out > 0 then return Out end
+        end
+        local Parts, Block, Count = {}, {}, 0
+        local byte, char, floor = string.byte, string.char, math.floor
         for i = 1, #Data, 4 do
-            local a, b, c, d = string.byte(Data, i, i + 3)
-            local n = Map[a] * 262144 + Map[b] * 4096 + (Map[c] or 0) * 64 + (Map[d] or 0)
-            local x, y, z = math.floor(n / 65536), math.floor(n / 256) % 256, n % 256
-            if Map[c] == nil then
-                table.insert(Out, string.char(x))
-            elseif Map[d] == nil then
-                table.insert(Out, string.char(x, y))
+            local a, b, c, d = byte(Data, i, i + 3)
+            local A, B, C, D = Map[a], Map[b], Map[c], Map[d]
+            local n = A * 262144 + B * 4096 + (C or 0) * 64 + (D or 0)
+            Block[Count + 1] = floor(n / 65536)
+            if C == nil then
+                Count = Count + 1
+            elseif D == nil then
+                Block[Count + 2] = floor(n / 256) % 256
+                Count = Count + 2
             else
-                table.insert(Out, string.char(x, y, z))
+                Block[Count + 2] = floor(n / 256) % 256
+                Block[Count + 3] = n % 256
+                Count = Count + 3
+            end
+            if Count >= 3000 then
+                Parts[#Parts + 1] = char(table.unpack(Block, 1, Count))
+                Count = 0
             end
         end
-        return table.concat(Out)
+        if Count > 0 then Parts[#Parts + 1] = char(table.unpack(Block, 1, Count)) end
+        return table.concat(Parts)
     end
     task.spawn(function()
         local Getter = getcustomasset or getsynasset
@@ -542,6 +584,7 @@ do
             task.wait()
         end
         SoundsDone = true
+        for Name in pairs(SOUNDS_B64) do SOUNDS_B64[Name] = nil end
     end)
 end
 
@@ -881,20 +924,16 @@ Connect(UserInputService.InputEnded, function(I)
     end
 end)
 
-local Elapsed = 0
-local RenderBudget = 0
-local TouchDevice = UserInputService.TouchEnabled
-local RenderInterval = TouchDevice and (1 / 30) or (1 / 60)
+local Elapsed, EdgeClock, LastX, LastY, LastStretch = 0, 0, nil, nil, nil
 Connect(RunService.RenderStepped, function(Dt)
-    -- The loader's decorative motion is capped at 30 Hz on touch devices.
-    -- Loading, state transitions, and sound playback remain independent.
-    RenderBudget = RenderBudget + Dt
-    if RenderBudget < RenderInterval then return end
-    Dt = math.min(RenderBudget, 1 / 20)
-    RenderBudget = 0
+    Dt = math.min(Dt, 1 / 20)
     Elapsed = Elapsed + Dt
     for _, S in ipairs(Spinners) do S.G.Rotation = (Elapsed * 230 * S.Dir) % 360 end
-    EdgeGradient.Rotation = (30 + Elapsed * 8) % 360
+    EdgeClock = EdgeClock + Dt
+    if EdgeClock >= 1 / 30 then
+        EdgeClock = 0
+        EdgeGradient.Rotation = (30 + Elapsed * 8) % 360
+    end
     if Anim then
         Anim.T = Anim.T + Dt
         local N = math.floor(Anim.T * Anim.Rate) % Anim.Total
@@ -911,13 +950,19 @@ Connect(RunService.RenderStepped, function(Dt)
     if MX then
         PosX, PosY, Stretch = MX, MY, MS
     else
-        local Follow = 1 - math.exp(-Dt * 16)
+        local Follow = 1 - math.exp(-Dt * ((Drag and Drag.Moved) and 40 or 16))
         PosX = PosX + (TargetX - PosX) * Follow
         PosY = PosY + (TargetY - PosY) * Follow
         Stretch = Stretch + ((Held and 1 or 0) - Stretch) * (1 - math.exp(-Dt * 14))
     end
-    Root.Position = UDim2.new(PosX, 0, PosY, 0)
-    Body.Size = UDim2.new(1, 54 * Stretch, 1, 38 * Stretch)
+    if PosX ~= LastX or PosY ~= LastY then
+        LastX, LastY = PosX, PosY
+        Root.Position = UDim2.new(PosX, 0, PosY, 0)
+    end
+    if Stretch ~= LastStretch then
+        LastStretch = Stretch
+        Body.Size = UDim2.new(1, 54 * Stretch, 1, 38 * Stretch)
+    end
 end)
 
 local ThemeRaw = nil
