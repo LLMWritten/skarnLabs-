@@ -26,7 +26,7 @@ local Config = {
     LogoRecortar = false,
     Titulo = "skarn",
     Titulo2 = "Labs",
-    Version = "v1.0.1",
+    Version = "v1.0.0",
     Intro = true,
     Enlace = "",
     TextoVacio = "You are unable to access this tab.",
@@ -76,8 +76,7 @@ end
 local Settings = {
     PageTop = 12, SectionGap = 14,
     Particles = true, Stretch = true, Border = true, Toasts = true,
-    Mute = false, Volume = 0.6, Scale = 1, BorderSpeed = 1, Dust = true, TouchRing = true,
-    LowEnd = UserInputService.TouchEnabled,
+    Mute = false, Volume = 0.6, Scale = 1, BorderSpeed = 1, Dust = true, TouchRing = true, LowEnd = false,
 }
 Settings.PageTop = math.clamp(Config.EspacioArriba, 4, 24)
 Settings.SectionGap = math.clamp(Config.EspacioSecciones, 8, 24)
@@ -87,23 +86,56 @@ local TAB_FRAME = Data.MarcoTab
 local LoadAsset
 do
 local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-local function Decode(Data)
-    local Map = {}
-    for i = 1, 64 do Map[string.byte(B64, i)] = i - 1 end
-    local Out = {}
-    for i = 1, #Data, 4 do
-        local a, b, c, d = string.byte(Data, i, i + 3)
-        local n = Map[a] * 262144 + Map[b] * 4096 + (Map[c] or 0) * 64 + (Map[d] or 0)
-        local x, y, z = math.floor(n / 65536), math.floor(n / 256) % 256, n % 256
-        if Map[c] == nil then
-            table.insert(Out, string.char(x))
-        elseif Map[d] == nil then
-            table.insert(Out, string.char(x, y))
-        else
-            table.insert(Out, string.char(x, y, z))
+local Map = {}
+for i = 1, 64 do Map[string.byte(B64, i)] = i - 1 end
+
+local Native
+do
+    local Candidates = {
+        function() return crypt.base64decode end,
+        function() return crypt.base64.decode end,
+        function() return base64.decode end,
+        function() return base64_decode end,
+        function() return syn.crypt.base64.decode end,
+    }
+    for _, Get in ipairs(Candidates) do
+        local Ok, F = pcall(Get)
+        if Ok and type(F) == "function" then
+            local Done, Out = pcall(F, "QUJDREU=")
+            if Done and Out == "ABCDE" then Native = F break end
         end
     end
-    return table.concat(Out)
+end
+
+local function Decode(Data)
+    if Native then
+        local Ok, Out = pcall(Native, Data)
+        if Ok and type(Out) == "string" and #Out > 0 then return Out end
+    end
+    local Parts, Block, Count = {}, {}, 0
+    local byte, char, floor = string.byte, string.char, math.floor
+    for i = 1, #Data, 4 do
+        local a, b, c, d = byte(Data, i, i + 3)
+        local A, B, C, D = Map[a], Map[b], Map[c], Map[d]
+        local n = A * 262144 + B * 4096 + (C or 0) * 64 + (D or 0)
+        Block[Count + 1] = floor(n / 65536)
+        if C == nil then
+            Count = Count + 1
+        elseif D == nil then
+            Block[Count + 2] = floor(n / 256) % 256
+            Count = Count + 2
+        else
+            Block[Count + 2] = floor(n / 256) % 256
+            Block[Count + 3] = n % 256
+            Count = Count + 3
+        end
+        if Count >= 3000 then
+            Parts[#Parts + 1] = char(table.unpack(Block, 1, Count))
+            Count = 0
+        end
+    end
+    if Count > 0 then Parts[#Parts + 1] = char(table.unpack(Block, 1, Count)) end
+    return table.concat(Parts)
 end
 
 function LoadAsset(File, Data)
@@ -479,6 +511,8 @@ for _, Name in ipairs(Order) do
 end
 API.Count = Count
 API.Done = true
+for Name in pairs(SOUNDS_B64) do SOUNDS_B64[Name] = nil end
+Data.Sonidos = {}
 end)
 
 local Alias = Data.AliasSonidos
@@ -539,8 +573,22 @@ local function New(Class, Props, Parent)
     return O
 end
 
+local TweenInfos = {}
+local function InfoFor(Time, Style, Delay)
+    local ByStyle = TweenInfos[Style]
+    if not ByStyle then ByStyle = {} TweenInfos[Style] = ByStyle end
+    local ByTime = ByStyle[Time]
+    if not ByTime then ByTime = {} ByStyle[Time] = ByTime end
+    local Info = ByTime[Delay]
+    if not Info then
+        Info = TweenInfo.new(Time, Style, Enum.EasingDirection.Out, 0, false, Delay)
+        ByTime[Delay] = Info
+    end
+    return Info
+end
+
 local function Tw(Obj, Time, Props, Style, Delay)
-    local T = TweenService:Create(Obj, TweenInfo.new(Time, Style or Enum.EasingStyle.Cubic, Enum.EasingDirection.Out, 0, false, Delay or 0), Props)
+    local T = TweenService:Create(Obj, InfoFor(Time, Style or Enum.EasingStyle.Cubic, Delay or 0), Props)
     T:Play()
     return T
 end
@@ -561,12 +609,20 @@ local IconFade = ColorSequence.new({
 
 local TitleStops = { RGB(255, 255, 255), RGB(215, 215, 220), RGB(115, 115, 120) }
 
+local LetterWidths = {}
+local MeasureService = game:GetService("TextService")
+local MeasureBox = Vector2.new(1000, 1000)
 local function TitleLetters(Parent, Str, SizePx)
-    local Measure = game:GetService("TextService")
     local Gap = math.max(1, math.floor(SizePx * 0.06))
     local Items, Total = {}, 0
+    local Widths = LetterWidths[SizePx]
+    if not Widths then Widths = {} LetterWidths[SizePx] = Widths end
     for Ch in string.gmatch(Str, ".") do
-        local Wd = Measure:GetTextSize(Ch, SizePx, Enum.Font.GothamBold, Vector2.new(1000, 1000)).X
+        local Wd = Widths[Ch]
+        if not Wd then
+            Wd = MeasureService:GetTextSize(Ch, SizePx, Enum.Font.GothamBold, MeasureBox).X
+            Widths[Ch] = Wd
+        end
         table.insert(Items, { Ch = Ch, W = Wd })
         Total = Total + Wd + Gap
     end
@@ -610,11 +666,14 @@ local function Fade(Obj, A, B, C, Rotation)
 end
 
 local Flowing = {}
+local BuildThread, BuildPage = nil, nil
 local SOFT_FLOW = { { 0, 168 }, { 0.25, 78 }, { 0.5, 48 }, { 0.75, 112 }, { 1, 168 } }
 local function Outline(Obj, Thickness, List, Rotation)
     local S = New("UIStroke", { Color = WHITE, Thickness = Thickness * 1.34 * K, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, Obj)
     local G = Gradient(S, List or SOFT_FLOW, Rotation or 35)
-    table.insert(Flowing, { G = G, Offset = (Rotation or 35) + (#Flowing * 47) % 360 })
+    local Entry = { G = G, Offset = (Rotation or 35) + (#Flowing * 47) % 360 }
+    if BuildThread and coroutine.running() == BuildThread then Entry.Page = BuildPage end
+    table.insert(Flowing, Entry)
     return S, G
 end
 
@@ -658,15 +717,27 @@ local Names, Glyphs = Data.NombresIconos, Data.Glifos
 local Cells = {}
 for i, N in ipairs(Names) do Cells[N] = i - 1 end
 
+local FrameGuard = { List = {}, Started = false, Bad = false }
+local function BreakFrame(Image, Fill)
+    Image.Image = ""
+    New("UIStroke", { Color = WHITE, Transparency = 0.6, Thickness = 1.5 * K,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, Fill)
+end
 local function GuardFrame(Image, Fill)
+    if FrameGuard.Bad then
+        BreakFrame(Image, Fill)
+        return
+    end
+    table.insert(FrameGuard.List, { Image, Fill })
+    if FrameGuard.Started then return end
+    FrameGuard.Started = true
     task.spawn(function()
         pcall(function()
             ContentProvider:PreloadAsync({ Image }, function(_, Status)
                 pcall(function()
                     if Alive and Status ~= Enum.AssetFetchStatus.Success then
-                        Image.Image = ""
-                        New("UIStroke", { Color = WHITE, Transparency = 0.6, Thickness = 1.5 * K,
-                            ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, Fill)
+                        FrameGuard.Bad = true
+                        for _, E in ipairs(FrameGuard.List) do BreakFrame(E[1], E[2]) end
                     end
                 end)
             end)
@@ -676,6 +747,7 @@ end
 
 local CustomIcons = {}
 for Name, Value in pairs(Data.IconosExtra) do CustomIcons[Name] = LoadAsset("skarn_" .. Name .. "_v1.png", Value) end
+Data.IconosExtra, Data.Imagenes = {}, {}
 
 local function Icon(Parent, Name, Size, X, Y, Color)
     local O
@@ -761,8 +833,15 @@ local function IsPress(Input)
     return Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch
 end
 
-local function Spring(Value, Speed, Damping) return { x = Value, v = 0, t = Value, s = Speed, d = Damping } end
+local function Spring(Value, Speed, Damping, Eps) return { x = Value, v = 0, t = Value, s = Speed, d = Damping, e = Eps or 0.0005 } end
 local function Step(S, Dt)
+    local Err = S.t - S.x
+    if Err == 0 and S.v == 0 then return S.x end
+    local E = S.e
+    if Err < E and Err > -E and S.v < E * 8 and S.v > -E * 8 then
+        S.x, S.v = S.t, 0
+        return S.x
+    end
     local N = math.max(1, math.ceil(Dt * 120))
     local h = Dt / N
     for _ = 1, N do
@@ -1167,8 +1246,12 @@ Art(Close, "arrow", 54, 10, 8)
 
 local Body = New("Frame", { Position = UDim2.new(0, 0, 0, 96), Size = UDim2.new(0, W, 0, H - 96),
     BackgroundTransparency = 1, ClipsDescendants = true }, Content)
-local HomeView = New("CanvasGroup", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1 }, Body)
-local PageView = New("CanvasGroup", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Visible = false }, Body)
+local HomeView = New("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, ZIndex = 1 }, Body)
+local PageView = New("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Visible = false, ZIndex = 2 }, Body)
+local Canvases = {
+    [HomeView] = { Group = New("CanvasGroup", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Visible = false, ZIndex = 1 }, Body) },
+    [PageView] = { Group = New("CanvasGroup", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Visible = false, ZIndex = 2 }, Body) },
+}
 local PageHolder = New("Frame", { Position = UDim2.new(0, 0, 0, 68), Size = UDim2.new(0, W, 0, PAGE_H),
     BackgroundTransparency = 1, ClipsDescendants = true }, PageView)
 local Pages = {}
@@ -1328,6 +1411,16 @@ local function MakeEmpty(Holder)
     end
 end
 
+local Slice = { Budget = nil, Start = 0, Default = 0.003 }
+local Building = false
+local function Breathe()
+    local Budget = Slice.Budget
+    if Budget and os.clock() - Slice.Start >= Budget then
+        task.wait()
+        Slice.Start = os.clock()
+    end
+end
+
 local function Reflow(Page, Animate)
     Page.Token = (Page.Token or 0) + 1
     local Query = string.lower(Page.Query or "")
@@ -1370,6 +1463,7 @@ local function ToTop(Page)
 end
 
 local function AddItem(Sec, Name, Height, Class)
+    Breathe()
     local F = New(Class or "Frame", { Size = UDim2.new(0, ITEM_W, 0, Height), BackgroundTransparency = 1 }, Sec.Panel)
     if Class == "TextButton" then F.Text = "" F.AutoButtonColor = false end
     local Item = { Frame = F, Height = Height, Name = Name }
@@ -1395,8 +1489,9 @@ local function Build(Name, Fn)
     Page.Empty = MakeEmpty(Holder)
     Pages[Name] = Page
     local function Fill()
-    local First = #Flowing
+    BuildThread, BuildPage = coroutine.running(), Page
     local Ok, Err = pcall(Fn, function(Column, Title, Sub)
+        Breathe()
         local P = Panel(Page.Scrolls[Column], 6, Settings.PageTop, COL_W, 100, 9, nil, true)
         P.BackgroundTransparency = 0.72
         local Line = Outline(P, 1, PAGE_FLOW, 20)
@@ -1414,14 +1509,27 @@ local function Build(Name, Fn)
         table.insert(Page.Columns[Column], Sec)
         return Sec
     end)
-    if not Ok then warn("[skarnLabs] Error en la tab " .. Name .. ": " .. tostring(Err)) end
-    for i = First + 1, #Flowing do Flowing[i].Page = Page end
+    BuildThread, BuildPage = nil, nil
+    if not Ok and Alive then warn("[skarnLabs] Error en la tab " .. Name .. ": " .. tostring(Err)) end
     Reflow(Page, false)
     end
-    Page.Populate = function()
-        if Page.Populated then return end
+    Page.Populate = function(Sliced)
+        if Sliced then
+            if Building then return end
+        else
+            Slice.Budget = nil
+            while Building do task.wait() end
+        end
+        if Page.Populated or not Alive then return end
         Page.Populated = true
-        Fill()
+        Building = true
+        Slice.Budget = Sliced and Slice.Default or nil
+        Slice.Start = os.clock()
+        local Done, Problem = pcall(Fill)
+        BuildThread, BuildPage = nil, nil
+        Building = false
+        Slice.Budget = nil
+        if not Done and Alive then warn("[skarnLabs] Error construyendo " .. Name .. ": " .. tostring(Problem)) end
     end
 end
 
@@ -1514,20 +1622,47 @@ end
 
 end
 
-local function GroupIn(Group, Time)
-    Leaving[Group] = nil
-    Group.GroupTransparency = 1
-    Tw(Group, Time, { GroupTransparency = 0 })
+local function Lift(View)
+    local C = Canvases[View]
+    C.Group.Visible = true
+    View.Parent = C.Group
+    return C
 end
 
-local function GroupOut(Group, Time)
+local function Land(View)
+    local C = Canvases[View]
+    View.Parent = Body
+    C.Group.Visible = false
+end
+
+local function GroupIn(View, Time)
+    Leaving[View] = nil
+    local C = Lift(View)
+    local Mine = {}
+    C.Token = Mine
+    C.Group.GroupTransparency = 1
+    Tw(C.Group, Time, { GroupTransparency = 0 })
+    task.delay(Time + 0.03, function()
+        if Alive and C.Token == Mine and not Leaving[View] then
+            C.Token = nil
+            Land(View)
+        end
+    end)
+end
+
+local function GroupOut(View, Time)
     local Token = {}
-    Leaving[Group] = Token
-    Tw(Group, Time, { GroupTransparency = 1 })
+    Leaving[View] = Token
+    local C = Lift(View)
+    C.Token = Token
+    C.Group.GroupTransparency = 0
+    Tw(C.Group, Time, { GroupTransparency = 1 })
     task.delay(Time + 0.02, function()
-        if Alive and Leaving[Group] == Token then
-            Group.Visible = false
-            Leaving[Group] = nil
+        if Alive and Leaving[View] == Token then
+            View.Visible = false
+            Leaving[View] = nil
+            C.Token = nil
+            Land(View)
         end
     end)
 end
@@ -1592,14 +1727,15 @@ local function Go(Name)
         return
     end
     if not Pages[Name] then Build(Name, function() end) end
+    local Page = Pages[Name]
+    if Page.Populate then Page.Populate() end
+    if not Alive then return end
     CurrentPage = Name
     Leaving[PageView] = nil
     PageView.Visible = true
     for N, P in pairs(Pages) do P.Holder.Visible = N == Name end
     PageTitle.Text = Name
     Search.Text = ""
-    local Page = Pages[Name]
-    if Page.Populate then Page.Populate() end
     SearchBg.Visible = Page.Columns ~= nil and HasContent(Page)
     if Page.Columns then
         Page.Query = ""
@@ -1706,7 +1842,7 @@ local IntroDone = false
 local BootMode = Boot ~= nil and Boot.Active == true
 local BootHold = false
 local AdoptBoot
-local Shape = { W = Spring(1, 2.7, 1), H = Spring(1, 2.7, 1), R = Spring(WIN_R, 3, 1), Breath = false, Corners = {} }
+local Shape = { W = Spring(1, 2.7, 1), H = Spring(1, 2.7, 1), R = Spring(WIN_R, 3, 1, 0.01), Breath = false, Corners = {} }
 local RunIntro
 do
 for _, O in ipairs(Window:GetChildren()) do
@@ -1728,7 +1864,7 @@ local function Reveal(Fancy)
     Intro, IntroDone, Shape.Breath = nil, true, false
     SetShape(1, 1, WIN_R)
     for _, C in ipairs(Shape.Corners) do C.CornerRadius = UDim.new(0, WIN_R) end
-    DustLayer.Visible = Settings.Dust and not Settings.LowEnd
+    DustLayer.Visible = Settings.Dust
     Content.Visible = true
     ShowHome(Fancy)
     if Fancy then
@@ -1840,7 +1976,7 @@ function RunIntro()
     ShapeTo("H", 1, 1.4)
     At(1.4, function()
         ShapeTo("R", WIN_R, 0.7)
-        DustLayer.Visible = Settings.Dust and not Settings.LowEnd
+        DustLayer.Visible = Settings.Dust
         Mark.Visible = true
         Tw(Mark, 0.7, { Position = UDim2.new(0, W / 2, 0, 96) })
         Tw(MarkImage, 0.7, { ImageTransparency = 0 })
@@ -1895,7 +2031,7 @@ local function Start()
 local Open = false
 local Progress = Spring(0, 14, 1)
 local Stretch = Spring(0, 18, 0.85)
-local PosX, PosY = Spring(0, 24, 0.9), Spring(0, 24, 0.9)
+local PosX, PosY = Spring(0, 24, 0.9, 0.02), Spring(0, 24, 0.9, 0.02)
 local Anchor = Vector2.new(0.5, 0.5)
 local Origin = Vector2.new(0, 0)
 
@@ -1903,10 +2039,8 @@ local ParticleLayer = New("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundTra
 local Particles, Pool = {}, {}
 
 local function Burst(From, To, Spread, FromSpread)
-    if not Settings.Particles or Settings.LowEnd then return end
-    local ParticleBudget = 26
-    if #Particles >= ParticleBudget then return end
-    for i = 1, math.min(ParticleBudget - #Particles, 26) do
+    if not Settings.Particles then return end
+    for i = 1, Settings.LowEnd and 12 or 26 do
         local S = math.random(6, 13)
         local Dot = table.remove(Pool)
         if not Dot then
@@ -1941,7 +2075,7 @@ end
 
 local function MakeRing(Input)
     DropRing()
-    if not Settings.TouchRing or Settings.LowEnd then return end
+    if not Settings.TouchRing then return end
     local P = Input.Position
     local F = New("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = RealUDim2.new(0, P.X, 0, P.Y),
         Size = UDim2.new(0, 84, 0, 84), BackgroundTransparency = 1 }, ParticleLayer)
@@ -1969,11 +2103,16 @@ local function ButtonCenter()
         V.Y * Floating.Position.Y.Scale + Floating.Position.Y.Offset + Floating.Size.Y.Offset / 2)
 end
 
-local function BaseScale()
+local ViewFactor = 1
+local function RefreshView()
     local V = ViewSize()
     local F = math.min(V.X * 0.8 / W, V.Y * 0.849 / H) / K
     if math.abs(F - 1) < 0.04 then F = 1 end
-    return F * Settings.Scale
+    ViewFactor = F
+end
+RefreshView()
+local function BaseScale()
+    return ViewFactor * Settings.Scale
 end
 
 local function ShowOpen()
@@ -2083,6 +2222,7 @@ Connect(UserInputService.InputEnded, function(Input)
 end)
 
 Connect(ScreenGui:GetPropertyChangedSignal("AbsoluteSize"), function()
+    RefreshView()
     local V = ViewSize()
     PosX.t, PosY.t = V.X * Anchor.X, V.Y * Anchor.Y
 end)
@@ -2110,10 +2250,27 @@ AdoptBoot = function()
     end
 end
 
-local Elapsed, Frames, Acc, Spin, SlowTime = 0, 0, 0, 0, 0
+local Elapsed, Frames, Acc, Spin = 0, 0, 0, 0
+local FlowHz, ShineClock, BoxClock, DustCursor, FlowCursor = 30, 0, 0, 1, 1
+local ActiveFlow, ActiveKey, ActiveCount, FlowDirty = {}, nil, -1, true
+local Cache = {}
 local BoxFlow
 for _, F in ipairs(Flowing) do
     if F.G.Parent and F.G.Parent.Parent == Box then BoxFlow = F break end
+end
+
+local function RebuildFlow()
+    local Active = CurrentPage and Pages[CurrentPage]
+    local List = {}
+    for i = #Flowing, 1, -1 do
+        local F = Flowing[i]
+        if not F.G.Parent then
+            table.remove(Flowing, i)
+        elseif not F.Page or F.Page == Active then
+            List[#List + 1] = F
+        end
+    end
+    ActiveFlow, ActiveKey, ActiveCount, FlowCursor, FlowDirty = List, CurrentPage, #Flowing, 1, false
 end
 
 local function Read(Fn, Fallback)
@@ -2153,52 +2310,59 @@ local function UpdateData(Fps)
 end
 
 Connect(RunService.RenderStepped, function(RealDt)
-    local Dt = math.min(RealDt, 1 / 20)
+    local Dt = RealDt < 1 / 20 and RealDt or 1 / 20
     Elapsed = Elapsed + RealDt
     Frames, Acc = Frames + 1, Acc + RealDt
-    if Acc >= (Settings.LowEnd and 1.0 or 0.65) then
+    if Acc >= 0.4 then
         local Fps = Frames / Acc
         Frames, Acc = 0, 0
-        if Open and CurrentPage == "Stats" and os.clock() >= HoldData then UpdateData(Fps) end
+        FlowHz = Fps >= 50 and 30 or (Fps >= 35 and 20 or 12)
+        Slice.Default = Fps >= 50 and 0.003 or 0.0015
+        if Open and os.clock() >= HoldData then UpdateData(Fps) end
     end
 
-    -- When closed and settled, skip window/layout math entirely.
-    if not Open and Progress.x < 0.01 and #Particles == 0 and not Held and not VeilActive
-        and (Settings.LowEnd or not Settings.Border or not BoxFlow) then
-        return
-    end
-
-    SlowTime = SlowTime + Dt
-    local Slow = SlowTime >= 1 / 30
-    local SlowDt = SlowTime
-    if Slow then
-        SlowTime = 0
-        if Settings.Border and not Settings.LowEnd then
-            Spin = (Spin + SlowDt * 8 * Settings.BorderSpeed) % 360
-            if Open then
-                local Active = CurrentPage and Pages[CurrentPage]
-                for i = #Flowing, 1, -1 do
-                    local F = Flowing[i]
-                    local Stroke = F.G.Parent
-                    if not Stroke or not Stroke.Parent then
-                        table.remove(Flowing, i)
-                    elseif not F.Page or F.Page == Active then
+    if Settings.Border and not Settings.LowEnd then
+        Spin = (Spin + Dt * 8 * Settings.BorderSpeed) % 360
+        if Open then
+            if ActiveKey ~= CurrentPage or ActiveCount ~= #Flowing or FlowDirty then RebuildFlow() end
+            local Count = #ActiveFlow
+            if Count > 0 then
+                local Per = math.ceil(Count * Dt * FlowHz)
+                if Per < 1 then Per = 1 end
+                for _ = 1, Per do
+                    local F = ActiveFlow[FlowCursor]
+                    FlowCursor = FlowCursor % Count + 1
+                    if F.G.Parent then
                         F.G.Rotation = (Spin * (F.Speed or 1) + F.Offset) % 360
+                    else
+                        FlowDirty = true
                     end
                 end
-            elseif BoxFlow then
+            end
+        elseif BoxFlow then
+            BoxClock = BoxClock + Dt
+            if BoxClock >= 1 / FlowHz then
+                BoxClock = 0
                 BoxFlow.G.Rotation = (Spin + BoxFlow.Offset) % 360
             end
         end
-        if Open and not Settings.LowEnd then
-            local Phase = (Elapsed % 3.2) / 3.2
-            WordShine.Offset = Vector2.new(-1 + Phase * 2, 0)
-            NameShine.Offset = Vector2.new(-1 + Phase * 2, 0)
+    end
+    if Open and not Settings.LowEnd then
+        ShineClock = ShineClock + Dt
+        if ShineClock >= 1 / FlowHz then
+            ShineClock = 0
+            local Offset = Vector2.new(-1 + ((Elapsed % 3.2) / 3.2) * 2, 0)
+            if Word.Visible then WordShine.Offset = Offset end
+            NameShine.Offset = Offset
         end
     end
 
     if Held and Held.Input.UserInputState == Enum.UserInputState.End then Held = nil end
     Stretch.t = (Held and Settings.Stretch and not State.Busy and not State.ActiveSlider and Open) and 1 or 0
+    local Dragging = WinDrag ~= nil and WinDrag.Moved
+    local Follow = Dragging and 64 or 24
+    local Damp = Dragging and 1 or 0.9
+    PosX.s, PosY.s, PosX.d, PosY.d = Follow, Follow, Damp, Damp
     local P = Step(Progress, Dt)
     local S = Step(Stretch, Dt)
     local SW, SH, SR = Step(Shape.W, Dt), Step(Shape.H, Dt), Step(Shape.R, Dt)
@@ -2209,32 +2373,53 @@ Connect(RunService.RenderStepped, function(RealDt)
     local X, Y = Step(PosX, Dt), Step(PosY, Dt)
     if Settings.NoOpenAnim then P = Open and 1 or 0 end
     local Visible = Open or P > 0.035
-    Window.Visible = Visible and not BootHold
+    local Show = Visible and not BootHold
+    if Cache.Show ~= Show then Cache.Show = Show Window.Visible = Show end
     if Visible then
         local A = math.clamp(P, 0, 1.03)
         local Grow = 0.25 + 0.75 * A
         local Zoom = 0.5 + 0.5 * A
         if A >= 0.985 then Zoom = 1 end
-        WindowScale.Scale = BaseScale() * Zoom
-        Content.Position = RealUDim2.new(0.5, 0, 0.5, 13 * K * S / math.max(WindowScale.Scale, 0.01))
-        Window.Position = RealUDim2.new(0, math.floor(X + 0.5), 0, math.floor(Y - 13 * K * S + 0.5))
-        Window.Size = UDim2.new(0, math.floor((W + 54 * S) * Grow * SW + 0.5), 0, math.floor((H + 38 * S) * Grow * SH + 0.5))
-        if Intro then
-            local Radius = UDim.new(0, math.max(WIN_R, SR))
-            for _, C in ipairs(Shape.Corners) do C.CornerRadius = Radius end
+        local ScaleNow = BaseScale() * Zoom
+        if Cache.Scale ~= ScaleNow then Cache.Scale = ScaleNow WindowScale.Scale = ScaleNow end
+        local Lift13 = 13 * K * S
+        local ContentY = Lift13 / math.max(ScaleNow, 0.01)
+        if Cache.ContentY ~= ContentY then
+            Cache.ContentY = ContentY
+            Content.Position = RealUDim2.new(0.5, 0, 0.5, ContentY)
         end
-        Window.ClipsDescendants = A < 0.985
-        Window.BackgroundTransparency = 0.2 + 0.6 * math.clamp(1 - A, 0, 1)
+        local PX, PY = math.floor(X + 0.5), math.floor(Y - Lift13 + 0.5)
+        if Cache.PX ~= PX or Cache.PY ~= PY then
+            Cache.PX, Cache.PY = PX, PY
+            Window.Position = RealUDim2.new(0, PX, 0, PY)
+        end
+        local SX = math.floor((W + 54 * S) * Grow * SW + 0.5)
+        local SY = math.floor((H + 38 * S) * Grow * SH + 0.5)
+        if Cache.SX ~= SX or Cache.SY ~= SY then
+            Cache.SX, Cache.SY = SX, SY
+            Window.Size = UDim2.new(0, SX, 0, SY)
+        end
+        if Intro then
+            local Radius = math.max(WIN_R, SR)
+            if Cache.Radius ~= Radius then
+                Cache.Radius = Radius
+                local Corner = UDim.new(0, Radius)
+                for _, C in ipairs(Shape.Corners) do C.CornerRadius = Corner end
+            end
+        else
+            Cache.Radius = nil
+        end
+        local Clip = A < 0.985
+        if Cache.Clip ~= Clip then Cache.Clip = Clip Window.ClipsDescendants = Clip end
+        local Back = 0.2 + 0.6 * math.clamp(1 - A, 0, 1)
         if VeilActive then
             Veil = Veil + (VeilTarget - Veil) * (1 - math.exp(-Dt * 9))
             if math.abs(Veil - VeilTarget) < 0.004 then Veil, VeilActive = VeilTarget, false end
             ApplyVeil()
         end
-        if Veil > 0.001 then
-            local Base = Window.BackgroundTransparency
-            Window.BackgroundTransparency = Base + (1 - Base) * Veil
-        end
-        local Sheet = not Settings.LowEnd and BgState.Anim or nil
+        if Veil > 0.001 then Back = Back + (1 - Back) * Veil end
+        if Cache.Back ~= Back then Cache.Back = Back Window.BackgroundTransparency = Back end
+        local Sheet = BgState.Anim
         if Sheet then
             Sheet.T = Sheet.T + Dt
             local Frame = math.floor(Sheet.T * Sheet.Rate) % Sheet.Total
@@ -2244,26 +2429,26 @@ Connect(RunService.RenderStepped, function(RealDt)
             end
         end
 
-        if Slow and not Settings.LowEnd and Settings.Dust and DustLayer.Visible then
-            for _, D in ipairs(Dust) do
-                D.Y = D.Y + D.V * SlowDt * 2
+        if Settings.Dust and DustLayer.Visible then
+            local N = #Dust
+            local Per = math.ceil(N * Dt * FlowHz)
+            if Per < 1 then Per = 1 end
+            for _ = 1, Per do
+                local D = Dust[DustCursor]
+                DustCursor = DustCursor % N + 1
+                local Span = Elapsed - (D.T or 0)
+                if Span > 0.1 then Span = 0.1 end
+                D.T = Elapsed
+                D.Y = D.Y + D.V * Span * 2
                 if D.Y > 1.02 then D.Y, D.X = -0.02, math.random() end
                 D.F.Position = UDim2.new(D.X + math.sin(Elapsed * 0.4 + D.P) * 0.012, 0, D.Y, 0)
             end
         end
-        if Intro and not Settings.LowEnd then
+        if Intro then
             for _, R in ipairs(Intro) do R.G.Rotation = (Elapsed * 230 * R.Dir) % 360 end
         end
     end
 
-    if Settings.LowEnd then
-        for i = #Particles, 1, -1 do
-            local Q = Particles[i]
-            Q.Dot.Visible = false
-            table.insert(Pool, Q.Dot)
-            table.remove(Particles, i)
-        end
-    end
     for i = #Particles, 1, -1 do
         local Q = Particles[i]
         Q.T = Q.T + Dt
@@ -2274,12 +2459,15 @@ Connect(RunService.RenderStepped, function(RealDt)
             table.remove(Particles, i)
         elseif A > 0 then
             local E = A * A * (3 - 2 * A)
-            local Pt = Q.A:Lerp(Q.C, E):Lerp(Q.C:Lerp(Q.B, E), E)
-            Q.Dot.Position = RealUDim2.new(0, Pt.X, 0, Pt.Y)
-            Q.Dot.Visible = true
-            Q.Dot.BackgroundTransparency = math.clamp(A * A, 0, 1)
+            local Ax, Ay, Bx, By, Cx, Cy = Q.A.X, Q.A.Y, Q.B.X, Q.B.Y, Q.C.X, Q.C.Y
+            local P1x, P1y = Ax + (Cx - Ax) * E, Ay + (Cy - Ay) * E
+            local P2x, P2y = Cx + (Bx - Cx) * E, Cy + (By - Cy) * E
+            local Dot = Q.Dot
+            Dot.Position = RealUDim2.new(0, P1x + (P2x - P1x) * E, 0, P1y + (P2y - P1y) * E)
+            if not Q.On then Q.On = true Dot.Visible = true end
+            Dot.BackgroundTransparency = math.clamp(A * A, 0, 1)
             local Sz = Q.S * (1 - 0.5 * A)
-            Q.Dot.Size = UDim2.new(0, Sz, 0, Sz)
+            Dot.Size = UDim2.new(0, Sz, 0, Sz)
         end
     end
 end)
@@ -2306,8 +2494,8 @@ task.spawn(function()
     for _, Info in ipairs(Data.Tabs) do
         if not Alive then return end
         local Page = Pages[Info[1]]
-        if Page and Page.Populate then Page.Populate() end
-        task.wait(0.2)
+        if Page and Page.Populate then Page.Populate(true) end
+        task.wait(0.1)
     end
 end)
 end
