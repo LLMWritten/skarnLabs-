@@ -10,7 +10,7 @@ local LocalPlayer = Players.LocalPlayer
 local Env = (getgenv and getgenv()) or _G
 
 local Config = {
-    ListaURL = "https://gist.githubusercontent.com/LLMWritten/3c1b5733709a116d9af3fc0dbc4930fb/raw/Games.lua",
+    ListaURL = "https://raw.githubusercontent.com/LLMWritten/skarnLabs-/refs/heads/main/Games.lua",
     FondoOpacidad = 45,
     LogoId = "71813321884703",
     LogoAncho = 300,
