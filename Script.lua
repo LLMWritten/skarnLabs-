@@ -1,4 +1,4 @@
-local URL_INTERFAZ = "https://raw.githubusercontent.com/LLMWritten/skarnLabs-/refs/heads/main/Interfaz.lua"
+local URL_INTERFAZ = "https://gist.githubusercontent.com/LLMWritten/bec39c565f334288ebc017067e3e18c0/raw/1"
 
 local Data = {}
 
@@ -544,12 +544,7 @@ function Data.Paginas(UI)
         Slider(A, "Page Top Space", 4, 24, Settings.PageTop, "px", function(V) Settings.PageTop = V Respace() end)
         Slider(A, "Section Gap", 8, 24, Settings.SectionGap, "px", function(V) Settings.SectionGap = V Respace() end)
         SubHeader(A, "Animations")
-        Toggle(A, "Ultra Low End Mode", Settings.LowEnd, function(V)
-            Settings.LowEnd = V
-            DustLayer.Visible = Settings.Dust and not V
-            -- Touch rings, particles, dust, and decorative motion are gated by the engine.
-            -- Sound settings and the sound subsystem are intentionally untouched.
-        end)
+        Toggle(A, "Low End Mode", false, function(V) Settings.LowEnd = V DustLayer.Visible = Settings.Dust and not V end)
         Toggle(A, "No Tab Animations", false, function(V) Settings.NoTabAnim = V end)
         Toggle(A, "No Open Animations", false, function(V) Settings.NoOpenAnim = V end)
         SubHeader(A, "Custom BG")
@@ -616,10 +611,12 @@ function Data.Paginas(UI)
 
     do
         local Holder = New("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Visible = false }, PageHolder)
-        Pages.Stats = { Holder = Holder }
-        local Inner = New("Frame", { Position = UDim2.new(0, 0, 0, Settings.PageTop), Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1 }, Holder)
+        local Page = { Holder = Holder }
+        Pages.Stats = Page
+        local Inner
         local Tiles = {}
-        Pages.Stats.Space = function()
+        Page.Space = function()
+            if not Inner then return end
             Inner.Position = UDim2.new(0, 0, 0, Settings.PageTop)
             for i, T in ipairs(Tiles) do T.Position = UDim2.new(0, 28 + (i - 1) * 252, 0, 204 + Settings.SectionGap) end
         end
@@ -628,14 +625,14 @@ function Data.Paginas(UI)
             G.BackgroundTransparency = 0.5
             local T = Label(G, Name, 29, 18, 10, 420, 34, Accent)
             OnAccent(function(C) T.TextColor3 = C end)
-            local Bars, History = {}, {}
+            local Bars, History, Heights = {}, {}, {}
             for i = 1, 28 do
                 local B = New("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 20 + (i - 1) * 16, 1, -16),
                     Size = UDim2.new(0, 9, 0, 3), BackgroundColor3 = WHITE }, G)
                 Corner(B, 3)
                 Fade(B, 0, 0.3, 0.75, 90)
                 OnAccent(function(C) B.BackgroundColor3 = C end)
-                Bars[i], History[i] = B, 0
+                Bars[i], History[i], Heights[i] = B, 0, 3
             end
             return function(V, Text, Floor)
                 T.Text = Text
@@ -643,15 +640,15 @@ function Data.Paginas(UI)
                 table.insert(History, V)
                 local Top = Floor
                 for i = 1, 28 do Top = math.max(Top, History[i]) end
-                -- Graphs are telemetry, not decoration: direct property writes avoid
-                -- creating 56 short-lived tweens on every stats refresh.
                 for i = 1, 28 do
-                    Bars[i].Size = UDim2.new(0, 9, 0, 3 + 126 * History[i] / Top)
+                    local Height = 3 + 126 * History[i] / Top
+                    if math.abs(Height - Heights[i]) >= 0.5 then
+                        Heights[i] = Height
+                        Tw(Bars[i], 0.35, { Size = UDim2.new(0, 9, 0, Height) })
+                    end
                 end
             end
         end
-        Live.GraphFps = Graph(28, "FPS")
-        Live.GraphPing = Graph(530, "PING")
         local function Tile(i, Name)
             local T = Panel(Inner, 28 + (i - 1) * 252, 204 + Settings.SectionGap, 240, 100, 10)
             Tiles[i] = T
@@ -659,10 +656,17 @@ function Data.Paginas(UI)
             Label(T, Name, 15, 16, 14, 196, 20, SOFT)
             return Label(T, "--", 25, 16, 44, 200, 36, WHITE)
         end
-        Live.Memory = Tile(1, "MEMORY")
-        Live.Position = Tile(2, "POSITION  X Y Z")
-        Live.Health = Tile(3, "HEALTH")
-        Live.Speed = Tile(4, "WALKSPEED / JUMP")
+        Page.Populate = function()
+            if Page.Populated then return end
+            Page.Populated = true
+            Inner = New("Frame", { Position = UDim2.new(0, 0, 0, Settings.PageTop), Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1 }, Holder)
+            Live.GraphFps = Graph(28, "FPS")
+            Live.GraphPing = Graph(530, "PING")
+            Live.Memory = Tile(1, "MEMORY")
+            Live.Position = Tile(2, "POSITION  X Y Z")
+            Live.Health = Tile(3, "HEALTH")
+            Live.Speed = Tile(4, "WALKSPEED / JUMP")
+        end
     end
 end
 
