@@ -1,4 +1,4 @@
-local URL_INTERFAZ = "https://gist.githubusercontent.com/LLMWritten/bec39c565f334288ebc017067e3e18c0/raw/1"
+local URL_INTERFAZ = "https://raw.githubusercontent.com/LLMWritten/skarnLabs-/refs/heads/main/Interfaz.lua"
 
 local Data = {}
 
